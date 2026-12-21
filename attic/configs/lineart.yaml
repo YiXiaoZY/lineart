@@ -1,0 +1,464 @@
+# =============================================================================
+# 默认使用 FLUX.2 Klein 4B 直接编辑原图。模型文件名需与 ComfyUI/models 一致。
+# =============================================================================
+
+project:
+  # 中间产物目录（每张图一个子目录，可断点续跑）
+  work_dir: work
+  # 运行输出根目录：每次 run 自动建 out/<日期-时间>/，里面放 images/ 和 report.csv
+  out_dir: out
+  # 全局随机种子（每个任务在此基础上加偏移，保证单张可复现）
+  seed: 20240601
+  # 按 VLM 给的 bbox 裁出主体再生成：背景杂物不会被描成杂线，线稿更干净
+  crop_subject: false
+  # saliency = 频谱残差找主体（默认，不依赖 VLM 定位）；vlm = 用模型给的 bbox
+  crop_mode: saliency
+  # 主体框四周留白比例（0.12 = 各边扩 12%）
+  crop_padding: 0.12
+
+# -----------------------------------------------------------------------------
+# 阶段 1：提词
+# -----------------------------------------------------------------------------
+extract:
+  # transformers = 本地跑 Qwen2.5-VL；openai = 连 vLLM / LMDeploy / 任何 OpenAI 兼容端点
+  backend: transformers
+  # 本地权重目录（相对仓库根）：跟仓库一起搬，迁服务器不用改。
+  # 也可以填 HF 仓库名 Qwen/Qwen2.5-VL-3B-Instruct，会自动下载到 HF 缓存
+  model_id: models/Qwen2.5-VL-3B-Instruct
+  # 8G 卡跑 3B：fp16 权重约 6G，剩下的留给激活值；显存不够会自动往内存溢出
+  dtype: float16
+  device_map: auto
+  # 显存量不够时手动分配（只在 device_map=auto 时生效）。注释掉交给 accelerate 自动切
+  # max_memory:
+  #   "0": 6GiB
+  #   cpu: 32GiB
+  # 送进 VLM 前的最长边像素上限：越小越快，太大反而认不清细节
+  max_pixels: 921600
+  max_new_tokens: 512
+  temperature: 0.0
+  openai:
+    base_url: http://127.0.0.1:8000/v1
+    api_key: EMPTY
+    model: Qwen/Qwen2.5-VL-3B-Instruct
+
+# -----------------------------------------------------------------------------
+# 阶段 1.5：特征 → 提示词
+# -----------------------------------------------------------------------------
+prompt:
+  # 当前风格：改这一行就能整批换画风，其余 token 不用动。
+  # 可选：ghibli_lineart / clean_anime_lineart / pencil_sketch
+  style_preset: cute_coloring_page
+
+  # 线稿不要颜色：自动剔除 red/blue/金色 等颜色词，避免底座模型往画面上刷色块
+  strip_colors: true
+  simplify_details: true
+  # 必须保留的描述维度（这些决定画出来的是谁/什么姿势）
+  carry_over:
+    - subject
+    - framing
+    - pose
+    - expression
+    - clothing
+  # 可以重新采样的维度：线稿不需要还原背景细节
+  resample:
+    - scene
+    - lighting
+
+  # ---- 风格预设：presets.<名字> 里的键会覆盖下面 prompt 顶层的同名键 ----
+  presets:
+    # 保留参考图构图，用圆润形状、简化细节和白底轮廓线表达主体。
+    cute_coloring_page:
+      # 中文名（Qwen 那条线拼指令时用；SD 线不读这个键）
+      label: 简笔画卡通
+      style_tokens:
+        - "(minimal line art:1.5)"
+        - "(white background:1.4)"
+        - "(few lines:1.3)"
+        - simple cartoon
+        - chibi proportions
+        - big round eyes with large pupils
+        - young childlike face
+        - hair outline only with white interior
+      quality_tokens:
+        - clean crisp lines
+      negative_tokens:
+        - color
+        - shading
+        - gray fill
+        - solid black areas
+        - dark background
+        - realistic
+        - photo
+        - dot eyes
+        - adult proportions
+        - mature face
+        - black filled hair
+        - solid black hair mass
+        - fur texture
+        - stripes fur pattern
+        - hatching
+        - sketch
+        - detailed
+        - intricate
+        - busy composition
+        - many lines
+        - texture
+        - complex background
+        - text
+        - watermark
+        - extra limbs
+      extra_positive: ""
+      extra_negative: ""
+    # 宫崎骏 / 吉卜力式卡通线稿：粗一点的外轮廓、干净的留白、不画灰阶
+    # 实测：只写 "monochrome, white background" 会被底模画成灰底插画（墨量 36%、带色），
+    # 必须给权重把「线稿/白底」压上去，否则整张糊成一片。
+    ghibli_lineart:
+      label: 吉卜力风格线稿
+      style_tokens:
+        - "(lineart:1.4)"
+        - "(white background:1.4)"
+        - "(monochrome:1.3)"
+        - studio ghibli style
+        - coloring page
+        - clean bold black outlines
+        - no shading
+      quality_tokens:
+        - masterpiece
+        - best quality
+        - highres
+        - crisp clean lines
+      negative_tokens:
+        - "(shading:1.4)"
+        - "(color:1.4)"
+        - "(gradient:1.3)"
+        - colored
+        - soft shading
+        - realistic photo
+        - 3d render
+        - blurry
+        - jpeg artifacts
+        - watermark
+        - signature
+        - text
+        - messy lines
+        - rough sketch
+        - crosshatching
+        - extra limbs
+        - bad anatomy
+        - lowres
+    # 日系动画/漫画线稿：更细的线、更密的信息量
+    clean_anime_lineart:
+      label: 日系动画线稿
+      style_tokens:
+        - anime lineart
+        - manga style
+        - clean thin lines
+        - monochrome
+        - black and white
+        - white background
+        - no shading
+      quality_tokens:
+        - masterpiece
+        - best quality
+        - highres
+        - sharp clean lines
+    # 铅笔速写：线不闭合、带少量笔触
+    pencil_sketch:
+      label: 铅笔速写
+      style_tokens:
+        - pencil sketch
+        - graphite drawing
+        - loose hand drawn lines
+        - monochrome
+        - white background
+      quality_tokens:
+        - highres
+        - detailed
+
+  # ---- 下面是顶层兜底值（style_preset 为空或预设缺键时生效）----
+  style_tokens:
+    - lineart
+    - monochrome
+    - black and white
+    - clean lineart
+    - white background
+    - simple line art
+    - no shading
+  quality_tokens:
+    - masterpiece
+    - best quality
+    - highres
+  negative_tokens:
+    - color
+    - colored
+    - gradient
+    - greyscale shading
+    - soft shading
+    - realistic photo
+    - 3d render
+    - blurry
+    - jpeg artifacts
+    - watermark
+    - signature
+    - text
+    - messy lines
+    - extra limbs
+    - bad anatomy
+    - lowres
+  # 追加在正/负提示词末尾（想临时加词就写这里，别改代码）
+  extra_positive: ""
+  extra_negative: ""
+
+# -----------------------------------------------------------------------------
+# 阶段 2：结构控制图
+# -----------------------------------------------------------------------------
+routing:
+  enabled: true
+  routes:
+    cat:
+      subject_types: [cat, kitten]
+      keywords: [cat, kitten, feline, tabby]
+      overrides:
+        prompt:
+          style_preset: cute_coloring_page
+          simplify_details: true
+          presets:
+            cute_coloring_page:
+              style_tokens:
+                - ArsMJStyle
+                - Minimalist Line Art
+                - cute cartoon
+                - very simple shapes
+                - large round eyes
+                - upright triangular ears
+                - rounded face
+                - white empty body and face
+                - few smooth continuous black outlines
+                - plain white background
+                - unfilled shapes
+                - children drawing
+                - minimalist
+              quality_tokens: []
+              negative_tokens:
+                - shading
+                - solid black areas
+                - filled fur
+                - filled body
+                - hatching
+                - texture
+                - fur strands
+                - stripes
+                - realistic
+                - photograph
+                - gray
+                - color
+                - detailed
+                - background objects
+                - floor
+                - shadow
+        generate:
+          profiles:
+            sd15:
+              base_model: coloringbook_sd15.safetensors
+              controlnet_strength: 0.65
+              controlnet_end: 0.85
+              cfg: 7.0
+    human:
+      subject_types: [human, person, woman, man, girl, boy, people]
+      keywords: [woman, man, girl, boy, person, people]
+      overrides:
+        prompt:
+          style_preset: simple_people_doodle
+          simplify_details: false
+          style_first: true
+          resample: [scene, lighting, accessories]
+          presets:
+            simple_people_doodle:
+              style_tokens:
+                - ArsMJStyle
+                - "(minimalist coloring book line art:1.35)"
+                - "(kawaii chibi shoujo cartoon:1.2)"
+                - "(continuous bold black outlines:1.35)"
+                - white paper
+                - round cheeks
+                - clear little curved mouth
+                - simple eyes
+                - hair outline with white interior
+              quality_tokens: []
+              negative_tokens:
+                - "(solid black areas:1.4)"
+                - filled hair
+                - broken lines
+                - faint strokes
+                - missing mouth
+                - grayscale fill
+                - colored hair
+                - color
+                - shadow
+                - crosshatching
+                - photograph
+                - realism
+                - intricate
+                - hair strands
+                - clothing folds
+                - background objects
+                - border
+                - frame
+                - text
+                - watermark
+              extra_positive: ""
+              extra_negative: ""
+        generate:
+          profiles:
+            sd15:
+              base_model: coloringbook_sd15.safetensors
+              controlnet_strength: 0.5
+              controlnet_end: 0.75
+              cfg: 7.0
+
+control:
+  # opencv       零依赖兜底（XDoG 线稿），先跑通
+  # anime2sketch 质量最好，需要下面填 repo / model 路径（动漫、插画首选）
+  # existing     复用 work/<job>/control.png
+  # none         本地不出图，交给 ComfyUI 工作流里的预处理器节点
+  # 你机器上已有 Anime2Sketch，默认就它：线条比 XDoG 干净一个档次
+  backend: anime2sketch
+  # 控制图对齐到的生成分辨率（和 generate 的桶保持一致，防止结构错位）
+  resolution: 1024
+  # true = 覆盖已有 control.png
+  force: false
+  opencv:
+    mode: xdog          # xdog | adaptive | pencil
+    denoise: 1          # 双边滤波，去纹理噪点；0 = 关
+    xdog_sigma: 1.0     # 小高斯核，越小线越细碎
+    xdog_k: 1.6         # 大/小核比例，1.4~1.8 比较自然
+    # 保留响应最强的像素比例（0.04 = 画面 4% 是线）。不同图对比度差很多，
+    # 用百分位比固定阈值稳；设成 0 则退回 xdog_threshold 固定阈值
+    ink_ratio: 0.04
+    xdog_threshold: 70.0
+    adaptive_block: 21
+    adaptive_c: 8
+    # 小于该面积的孤立黑点直接抹掉（去噪点）
+    min_area: 12
+    # 线条加粗/变细：正数加粗，负数变细
+    line_width: 0
+  anime2sketch:
+    # 填你本机 Anime2Sketch 仓库的位置
+    # 换机器就改这一行（git clone https://github.com/Mukosame/Anime2Sketch）
+    repo: ~/Anime2Sketch-master
+    # 用哪个 python 跑（必须是装了 torch / kornia 的那个环境）
+    python: python
+    # 变体：default = weights/netG.pth，improved = weights/improved.bin
+    # 注意这里填的是变体名，不是权重文件路径（权重路径是 test.py 内部写死的相对路径）
+    variant: default
+    # 推理分辨率：1024 比 512 线条干净，显存占用仍然很小
+    load_size: 1024
+    # 用哪张卡；留空 = CPU（慢 10 倍以上）
+    gpu: "0"
+
+# -----------------------------------------------------------------------------
+# 阶段 3：ComfyUI 生成
+# -----------------------------------------------------------------------------
+generate:
+  # ControlNet 仅用于手动选择的旧 SD 工作流。
+  use_controlnet: false
+  profile: flux_klein
+  comfy:
+    base_url: http://127.0.0.1:8188
+    timeout_s: 600
+    # control.backend=none 时，工作流里用这个预处理器（需要 comfyui_controlnet_aux）
+    preprocessor: LineArtPreprocessor
+    preprocessor_resolution: "1024"
+  profiles:
+    flux_klein:
+      base_model: flux-2-klein-4b-fp8.safetensors
+      text_encoder: qwen_3_4b.safetensors
+      vae: flux2-vae.safetensors
+      megapixels: 0.52
+      seed: 42
+      edit_prompt: >-
+        Redraw the subject as a very simple line drawing.
+        Keep only the outline, the eyes, the mouth and a couple of essential inner lines;
+        drop everything else - no fur texture, no stripes, no individual hair strands,
+        no clothing folds, no background, no shading, no hatching, nothing filled in.
+        Keep the pose, head angle and expression; the character reads young and childlike,
+        with a round face, a slightly large head and big round eyes.
+        Pure white paper, thin even black lines, as few strokes as possible.
+      postprocess:
+        binarize: fixed
+        threshold: 180
+        despeckle: 1
+        min_component_area: 5
+    sd15:
+      # ComfyUI/models/checkpoints 下的文件名
+      base_model: coloringbook_sd15.safetensors
+      # ComfyUI/models/controlnet 下的文件名
+      controlnet: control_v11p_sd15_lineart_fp16.safetensors
+      controlnet_mode: lineart
+      # 线稿 CN 建议 0.70~0.85：太低形状跑掉，太高线条发死
+      # 实测：0.80 会丢掉细节轮廓，0.95 才能把控制图的线忠实复刻出来
+      controlnet_strength: 0.65
+      controlnet_start: 0.0
+      controlnet_end: 0.85
+      steps: 30
+      cfg: 7.0
+      sampler: dpmpp_2m_sde
+      scheduler: karras
+      denoise: 1.0
+      # 可选：叠一个线稿 LoRA
+      # lora:
+      #   name: lineart_lora_v1.safetensors
+      #   strength: 0.7
+      extra_positive: ""
+      extra_negative: ""
+
+    sdxl:
+      base_model: sd_xl_base_1.0.safetensors
+      # xinsir/controlnet-union-sdxl-1.0（推荐 pro max 版）
+      controlnet: controlnet-union-sdxl-1.0-promax.safetensors
+      # union 模型必须指定类型：lineart(3) / scribble(2) / canny(0) / depth(1) / pose(4)
+      controlnet_type: lineart
+      controlnet_mode: lineart
+      controlnet_strength: 0.75
+      controlnet_start: 0.0
+      controlnet_end: 1.0
+      steps: 30
+      cfg: 5.0
+      sampler: dpmpp_2m_sde
+      scheduler: karras
+      denoise: 1.0
+      extra_positive: ""
+      extra_negative: ""
+
+# -----------------------------------------------------------------------------
+# 阶段 4：后处理（顺序固定：二值化 → 去噪 → 线宽 → 放大）
+# -----------------------------------------------------------------------------
+postprocess:
+  # otsu = 自适应阈值（推荐）；fixed = 用下面的 threshold
+  binarize: otsu
+  threshold: 180
+  # 去掉小于该像素数的连通块
+  despeckle: 3
+  # 简笔画额外删除孤立黑点；0 = 关闭
+  min_component_area: 10
+  # 线条加粗/变细，正数加粗
+  line_width: 0
+  # 闭运算补断线（0 = 关，2~3 适合断线多的图）
+  close_gaps: 0
+  # true = 黑底白线
+  invert: false
+  # 放大倍数（1 = 不放大；2 = 2x 最近邻 + 锐化）
+  upscale: 1
+
+# -----------------------------------------------------------------------------
+# 阶段 5：质检
+# -----------------------------------------------------------------------------
+eval:
+  # 结构比对时双向膨胀的核大小（容忍 1~2 像素错位）
+  structure_dilate: 3
+  # 线条纯度：接近 1 说明是纯黑白线稿，没有灰阶过渡
+  min_line_purity: 0.98
+  # 与控制图的结构 F1 下限
+  min_structure_f1: 0.25
+  # 空白率合理区间（太低 = 糊成黑块，太高 = 几乎没画东西）
+  white_ratio_range: [0.85, 0.985]

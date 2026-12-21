@@ -1,0 +1,142 @@
+# Qwen-Image-Edit-2511（FP8）—— 本项目现在唯一的生成线路。
+# 一张图 + 一句指令 -> 一张改过的图，需要的话顺手转成走笔用的中心线 SVG。
+# 提示词、风格预设、采样参数全在这一个文件里，改这里就够了。
+# 用法见 docs/qwen_edit_2511.md
+
+comfy:
+  base_url: http://127.0.0.1:8188
+  # 首次运行要往显存/内存里搬 19GB 权重，别用默认的 600s
+  timeout_s: 1800
+
+# ComfyUI 安装目录，`--doctor` 查文件在不在用这个路径
+comfy_path: ~/Documents/ComfyUI
+
+models:
+  # 主模型：FP8 mixed 版（19.1 GiB）
+  unet: qwen_image_edit_2511_fp8mixed.safetensors
+  # 文本/视觉编码器，CLIPLoader 的 type 必须选 qwen_image
+  clip: qwen_2.5_vl_7b_fp8_scaled.safetensors
+  clip_type: qwen_image
+  vae: qwen_image_vae.safetensors
+  # 4 步加速 LoRA，8G 显存必装，不加就是 20 步
+  lightning_lora: Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors
+
+sampling:
+  use_lightning: true     # 关掉（--no-lightning）就用 steps/cfg 的普通配置
+  steps: 4                # 加闪电 LoRA 时 4 步
+  cfg: 1.0                # 加闪电 LoRA 时 cfg 必须 1.0，否则糊/过饱和
+  sampler: euler
+  scheduler: simple
+  shift: 3.1
+  denoise: 1.0
+  megapixels: 1.0         # 出图约 1MP（1024x1024 附近），越小越快
+  # 固定种子，方便比较提示词修改前后的画风。
+  # 0 = 每次随机；换种子会换表情/构图，墨量在 12%~21% 之间波动，调参时先用同一个种子比。
+  seed: 1795579591
+
+output:
+  dir: out                # 出图放 out/<日期-时间>/qwen_edit/
+  # 出完图顺手二值化 + 转 SVG（机器人走笔用）。命令行 --svg / --no-svg 可临时覆盖
+  svg: true
+  # 保留模型画出的眼睑、虹膜和高光，不再自动抹掉眼珠。
+  clean_eyes: false
+  binarize_threshold: 160 # 过滤彩色填充，仅保留最亮 RGB 通道不超过阈值的近黑色墨线
+  # 走笔 SVG 的线宽：0 = 逐笔按原图粗细自动（眼睛这种粗圈才盖得住）；
+  # 想要统一细线就写死数值，比如 3
+  svg_stroke_width: 2
+  # 短于该像素长度的碎笔画直接丢掉，免得机器人画出一堆小短线
+  svg_min_length: 12
+  # 兜底：模型仍会把头发/衣服涂成一整块实心黑时，把这种大黑块自动镂空成
+  # 边界，不添加骨架发丝；只处理 _line.png，保留原始彩色 PNG
+  hollow_solid: true
+  hollow_min_area: 500
+
+
+# -----------------------------------------------------------------------------
+# 先看图抽关键词：用本地 Qwen2.5-VL 把「主体是什么、什么特征/姿态/表情」写成 JSON，
+# 再填进指令的 {subject}。换一张图就自动换描述，不用手写。
+# -----------------------------------------------------------------------------
+describe:
+  enabled: true           # 命令行 --describe / --no-describe 可临时覆盖
+  model: models/Qwen2.5-VL-3B-Instruct
+  cache_dir: work/describe # 同一张图只抽一次，结果缓存成 <图名>.json
+
+# -----------------------------------------------------------------------------
+# 提示词：只在这一个文件里调。
+# 模板是中文骨架，presets 里是英文风格词，末尾自动拼成一句 tail。
+# -----------------------------------------------------------------------------
+prompt:
+  # 默认风格：改这一行就能整批换画风
+  # 可选：cute_coloring_page / clean_anime_lineart / pencil_sketch / ghibli_lineart
+  style: cute_coloring_page
+
+  # 参考用户提供的手绘卡通：圆脸大头、大眼睛、细线、清楚的动作关系。
+  # 提取词负责识别主体，原图负责动作关系；允许改变头身比例。
+  # 不要求逐处保真，否则容易退回成人写实描边。
+  template: >-
+    将图1重画成{style}，像儿童绘本里的可爱小人物，白色背景，清楚、简洁的黑色细线轮廓。
+    主体参考：{subject}。保留原图的主要动作、头部朝向、发型和服饰配件。人物约三头身，头大身小，圆脸、饱满脸颊、圆下巴，大眼睛、小鼻子、小嘴，神态柔和自然。
+    重新安排画面留白，让人物居中、轮廓舒展，头发、脸、手臂各自清楚分开。手的位置和与物件的接触动作保持原图关系，原图中若有栏杆等支撑物，用简单线条概括。
+    头发画成连贯、柔顺的大轮廓，用两三条自然长弧线交代分缝和发梢。服装只留领口、袖口和必要的边线，包包只留轮廓和提带，省略花纹与细碎衣褶。
+    可以保留衣服、肤色与配饰的浅色平涂；头发用浅棕色平涂，所有颜色均匀、明亮，黑色细线清楚可辨。不要厚重黑色填充、写实阴影、复杂发丝或相互交叉的装饰线。
+  # 末尾补上与当前预设一致的英文风格词。
+  append_style_tags: true
+  max_style_tags: 6
+
+  # 主体描述里跟「极简」冲突的词（striped fur 会诱导模型画条纹），拼指令时剔除
+  subject_skip_words:
+    - striped
+    - stripes
+    - patterned
+    - detailed
+    - textured
+
+  # 风格词里不要出现的 tag
+  skip_tags:
+    - VARPJ1
+    - coloring book
+
+  # ---- 风格预设 ----
+  # 共用手绘卡通造型模板，预设调整线条风格。
+  presets:
+    # 默认：参考手绘图的大头圆脸、大眼睛、空心眼珠与细线留白。
+    cute_coloring_page:
+      label: 圆润可爱的儿童绘本风Q版卡通简笔画
+      style_tokens:
+        - cute chibi children's book illustration
+        - round face and big gentle eyes
+        - simple thin clean outlines
+        - light pastel flat colors
+        - clear uncluttered composition
+        - pure white background
+
+    # 可选：日系动画线条；幼儿风默认用上面的 cute_coloring_page。
+    clean_anime_lineart:
+      label: 日系动画角色线稿（anime2sketch 风格）
+      style_tokens:
+        - anime line art
+        - simplified anime character design
+        - clean thin outlines
+        - black and white
+        - unfilled hair and clothing
+        - pure white background
+
+    # 铅笔速写：仍是卡通造型，只是线可以松一点
+    pencil_sketch:
+      label: 铅笔速写
+      style_tokens:
+        - cartoon pencil sketch
+        - simplified cartoon shapes
+        - loose hand drawn lines
+        - monochrome
+        - white background
+
+    # 吉卜力式粗线卡通：轮廓粗一点，造型仍是卡通
+    ghibli_lineart:
+      label: 吉卜力风格线稿
+      style_tokens:
+        - studio ghibli style cartoon line art
+        - simplified cartoon shapes
+        - bold clean outlines
+        - monochrome
+        - white background

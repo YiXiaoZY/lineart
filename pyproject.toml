@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lineart-qwen"
+version = "0.2.0"
+description = "图 -> Qwen-Image-Edit-2511 -> 极简线稿 -> 走笔 SVG"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+  "opencv-python>=4.9",
+  "numpy>=1.26",
+  "Pillow>=10.0",
+  "PyYAML>=6.0",
+  "requests>=2.31",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+lineart-svg = "lineart.plotter:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

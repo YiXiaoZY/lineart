@@ -1,0 +1,16 @@
+# lineart（Qwen-Image-Edit 线路）依赖
+#
+# 生成本身跑在 ComfyUI 里，这边只负责：调 HTTP、拼提示词、二值化、画 SVG。
+# 不需要 torch / transformers / accelerate —— 提词模型那条线已经在 attic/ 里。
+
+# --- 图像处理 + 矢量输出 ---
+opencv-python>=4.9
+numpy>=1.26
+Pillow>=10.0
+
+# --- 配置与 HTTP ---
+PyYAML>=6.0
+requests>=2.31
+
+# --- 可选：跑 pytest ---
+# pytest>=8.0
