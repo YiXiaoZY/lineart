@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#faf8f2">
+<title>一笔画像 · 上传照片</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf8f2;color:#252139;font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:470px;margin:auto;padding:clamp(18px,4vh,38px) 22px max(26px,env(safe-area-inset-bottom))}
+header,.row,button,.pickline{display:flex;align-items:center}header{justify-content:space-between;font-weight:750;letter-spacing:1px}header span{display:flex;align-items:center;gap:9px}header em{font:600 11px monospace;letter-spacing:1.5px;color:#736e80}
+h1{margin:clamp(20px,4vh,38px) 0 4px;font-size:clamp(26px,7.9vw,34px);line-height:1.35;letter-spacing:-1px}
+p{margin:0 0 20px;font-size:15px;color:#665f73}
+#card{position:relative;display:grid;place-items:center;border-radius:26px;background:#e8e1ff;overflow:hidden;height:clamp(210px,34vh,324px);cursor:pointer}
+#art{height:100%;width:100%;position:absolute}#preview{position:absolute;width:100%;height:100%;object-fit:contain;background:#eae6f1}
+#change{position:absolute;right:12px;bottom:12px;background:#fffc;color:#282438;padding:7px 14px;border-radius:20px;font-weight:600;font-size:14px}
+.pickline{justify-content:center;gap:7px;margin:13px 0 18px;color:#665f73;font-size:13px}
+button{cursor:pointer;justify-content:center;gap:9px;font:650 17px system-ui;min-height:54px;border:0;border-radius:17px;width:100%;background:#5b3dcd;color:white;transition:transform .15s;touch-action:manipulation}
+button:active{transform:scale(.98)}button:disabled{opacity:.68}button svg{width:21px;height:21px}
+#camera{background:transparent;color:#5138ab;font-size:15px;min-height:50px}
+small{display:block;border-top:1px solid #e3dfd9;padding-top:14px;color:#736e7a;font-size:12px;line-height:1.7;margin-top:10px}
+#status:not(:empty){background:#fff0e3;border-radius:12px;padding:11px;color:#91431e;font-size:14px;margin:0 0 14px}
+progress{width:100%;height:8px;accent-color:#5b3dcd;margin:0 0 14px}
+#done{text-align:center;padding-top:5vh}#done h1{margin:18px 0 6px}.ticket{background:#e9e2ff;border-radius:23px;padding:22px 8px;margin:22px 0 18px}.ticket div{font-size:14px;color:#54468c}
+#rule{display:flex;align-items:center;gap:7px;color:#5036ad;background:#ebe6ff;border-radius:12px;font-size:14px;padding:10px 13px;margin:0 0 16px}
+#rule:before{content:"";width:7px;height:7px;border-radius:50%;background:#6441d9}
+#cool{border-top:1px dashed #c9c0da;padding-top:19px;color:#665f73;font-size:14px}
+#clock{font:600 32px/1.5 monospace;color:#5138ab;display:block;letter-spacing:2px}
+#sync{text-align:center;padding:22vh 0}#sync button{margin-top:20px}
+#returnNote{margin-top:14px;font-size:13px;color:#574876}
+strong{font:700 clamp(19px,6.4vw,28px) monospace;letter-spacing:1px;display:block;margin-top:5px;user-select:all}
+[hidden]{display:none!important}
+dialog{width:min(92vw,398px);max-height:94dvh;border:0;border-radius:26px;padding:22px;background:#fffdf8;color:inherit;text-align:center}
+dialog::backdrop{background:#19132cb8}
+dialog h2{margin:2px 0 14px;font-size:23px}dialog img{width:100%;height:clamp(110px,31vh,280px);object-fit:contain;border-radius:16px;background:#efecf7}
+dialog p{margin:10px 0 16px;font-size:14px}
+#cancelUpload,#lastPrint{background:transparent;color:#5534bd;font-size:15px;min-height:43px;margin-top:6px}
+#done{padding-top:4vh}#done h1{font-size:27px;margin:11px 0 5px}
+#steps{display:flex;justify-content:space-between;position:relative;margin:24px 0 12px;list-style:none;padding:0;font-size:12px;color:#796e8b}
+#steps:before,#steps:after{content:"";position:absolute;top:10px;height:4px;left:10%;background:#e3dfed;width:80%}
+#steps:after{background:#6441d9;width:var(--fill,0%);transition:width .45s}
+#steps li{width:20%;z-index:1}
+#steps li:before{content:"";display:block;width:14px;height:14px;border:5px solid #faf8f2;border-radius:50%;margin:0 auto 6px;background:#ded8e9}
+#steps .past:before,#steps .now:before{background:#6441d9}
+#steps .now{color:#4b28ae;font-weight:bold}#steps .now:before{box-shadow:0 0 0 2px #8062dc}
+#printHint{font-size:14px;min-height:42px;margin-bottom:8px}
+#updated{color:#736e7a;font-size:12px;margin:12px 0 18px}
+#clock{font-size:23px}#cool p{font-size:13px}
+#done .ticket{margin:18px 0 10px;padding:16px 6px}
+#done .ticket p{font-size:13px;margin:6px 0 0}
+#done[data-issue] #resultTitle{color:#95491b}
+#done[data-issue] #steps{display:none}
+#printIcon{background:#e9e2ff;color:#5534bd;width:64px;height:64px;border-radius:50%;display:inline-grid;place-items:center;font-size:30px;font-weight:bold}
+#meter{height:12px;display:block}
+#paired{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#e5f4eb;border-radius:14px;padding:12px 14px;margin-top:16px;font-size:13px;color:#205447}
+#unlink{background:#fff;color:#205447;font-size:13px;min-height:34px;width:auto;padding:6px 10px;flex-shrink:0}
+#paired.off{background:#ffecd0;color:#764110}
+#pin{display:block;width:100%;border:1px solid #bdb3e0;border-radius:14px;font:700 24px monospace;text-align:center;padding:10px;margin:8px auto;letter-spacing:6px}
+#paperRow{display:flex;align-items:center;text-align:left;gap:10px;background:#fff0cd;border-radius:14px;padding:14px;font-size:15px;margin:16px auto}
+#paperOk{width:22px;height:22px;accent-color:#5534bd;flex-shrink:0}
+#backPrint{background:transparent;color:#5534bd;min-height:44px}
+#pinError,#printMessage{color:#95491b;margin:8px auto;font-size:14px}
+</style>
+<main>
+<header><img src="brand.png" alt="LINEART" width="142"><em>AI 画像馆</em></header>
+<div id="paired" hidden><span id="linkText" role="status"></span><button hidden id="unlink">退出大屏</button></div>
+<section id="sync" role="status"><span id="syncText">正在查询收件记录…</span><button hidden id="refresh">重新连接</button></section>
+<section id="form" hidden>
+<button id="lastPrint" hidden>查看上次打印进度</button>
+<div id="returnNote" hidden></div>
+<h1 id="title">选一张喜欢的照片</h1>
+<p id="tip">推荐正面单人照，光线明亮，五官清晰。</p>
+<div id="rule" hidden></div>
+<label for="pick" id="card" aria-label="选择或更换照片">
+<svg id="art" viewBox="0 0 350 275" aria-hidden="true">
+<g fill="none" stroke="#886be5" stroke-width="2.6" stroke-linecap="round">
+<path d="M-18 185Q54 129 73 191T-12 277M284 8q-39 66 48 52t12 54" opacity=".5"/>
+<path d="M47 54q3 18 16 18-13 2-16 17-3-16-16-17 14-2 16-18Z" fill="#fff"/>
+<path d="M279 42v20m-10-10h20M62 100v8m-4-4h8"/>
+</g>
+<circle cx="220" cy="144" r="100" fill="#cbbafc"/>
+<g transform="rotate(-8 165 142)" stroke="#282238" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6">
+<rect x="83" y="33" width="176" height="219" rx="9" fill="#312b4b"/>
+<rect x="78" y="27" width="176" height="219" rx="9" fill="#fffdf7"/>
+<rect x="91" y="41" width="150" height="167" rx="4" fill="#ffe3b6" stroke-width="1.8"/>
+<path d="M112 206Q111 181 144 169L149 144 184 145 186 169Q223 178 223 206" fill="#fff9eb"/>
+<path d="M136 171Q166 208 193 171Q221 178 225 207H108Q110 181 136 171Z" fill="#8d77e7"/>
+<path d="M126 120C104 89 128 55 157 62 177 42 213 70 209 89Q218 100 205 121Z" fill="#312b46"/>
+<path d="M131 117Q115 105 120 125Q121 132 132 134C143 178 191 178 201 132Q215 128 212 116L202 117 199 96Q174 100 153 81Q151 102 132 105Z" fill="#fff9eb"/>
+<path d="M145 111l7-2m26 0 8 2m-36 7v4m31-4v4m-15-2-3 10 5 1m-12 9q10 9 21-1" fill="none"/>
+<path d="M138 130h8m40 0h8" stroke="#ef9a84" stroke-width="5"/>
+<path d="M127 230q30-19 14-3t29-5q-18 16 15 1l14-1" stroke="#6851c3" fill="none"/>
+</g>
+<g transform="rotate(34 269 175)" stroke="#282238" stroke-width="2.5" stroke-linejoin="round">
+<rect x="257" y="96" width="24" height="128" rx="5" fill="#ffca4f"/>
+<path d="M257 119h24m-24 8h24m-12 0v94" fill="none"/>
+<path d="M257 221l12 30 12-30-7 3-5-5-5 5Z" fill="#fff4d6"/>
+<path d="M265 241h8l-4 10Z" fill="#282238"/>
+</g></svg>
+<img hidden id="preview" alt="照片预览"><span hidden id="change">更换照片</span></label>
+<input hidden id="pick" type="file" accept="image/*">
+<input hidden id="shot" type="file" accept="image/*" capture="user">
+<div id="note" class="pickline">JPG / PNG / WebP · 最大 100 MB · 大图自动优化</div>
+<div id="status" role="alert"></div><progress id="meter" hidden max="100" aria-label="上传进度"></progress>
+<button hidden id="verify">核对上次收件</button>
+<button id="choose"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="15" cy="9" r="1.6"/><path d="M3 17l6-6 10 10"/></svg>从相册选择</button>
+<button id="send" hidden disabled>确认上传</button>
+<button id="camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h4l2-3h6l2 3h4v13H3Z" stroke-linejoin="round"/><circle cx="12" cy="13" r="4"/></svg>现场拍照</button>
+<small>照片用于绘画。现场主机将按本浏览器的随机访客编号保存照片和上传时间，暂不自动删除。请仅上传已获授权的照片。</small>
+</section>
+<dialog id="confirmUpload" aria-labelledby="confirmTitle">
+<h2 id="confirmTitle">确认上传这张照片吗？</h2>
+<img id="finalPhoto" alt="即将提交的照片">
+<p>上传后将生成 AI 线稿，可在现场用手机或大屏确认打印。<br><b>上传后无法更换或撤回。</b></p>
+<button id="uploadNow">确认上传</button>
+<button id="cancelUpload">返回检查照片</button>
+</dialog>
+<section id="done" hidden>
+<div id="printIcon" aria-hidden="true">✓</div>
+<h1 id="resultTitle" aria-live="polite">照片已收到</h1>
+<ol id="steps" aria-label="打印进度"><li>已收件</li><li>生成中</li><li>待打印</li><li>打印中</li><li>已完成</li></ol>
+<p id="printHint">正在等待绘画程序接收照片，请勿重复提交。</p>
+<button id="mobileStart" hidden>确认打印</button>
+<div id="printMessage" role="status"></div>
+<dialog id="mobileDialog">
+<h2>确认现场打印</h2>
+<p>请核对大屏线稿和照片编号<strong id="printId"></strong></p>
+<label for="pin">输入大屏上的 4 位手机打印码</label>
+<input id="pin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="····">
+<label id="paperRow"><input type="checkbox" id="paperOk">我在设备旁，已确认设备静止、画纸固定，所有人的手和物品均已离开机械臂活动区。</label>
+<div id="pinError" role="alert"></div>
+<button id="phonePrint" disabled>确认并开始打印</button>
+<button id="backPrint">返回查看</button>
+</dialog>
+<div class="ticket"><div id="stamp">照片编号</div><strong id="receipt"></strong><p>可关闭手机页面，请到大屏核对线稿，用手机或大屏确认打印。离场前请退出大屏。</p></div>
+<div id="updated" role="status"></div>
+<div id="cool" hidden>距离下次可提交还有<b id="clock"></b><p>这是上传间隔，与打印用时无关。</p></div>
+<button id="again" hidden>提交新照片</button></section>
+</main>
+<script>
+const el=id=>document.getElementById(id),pick=el('pick'),shot=el('shot'),send=el('send'),preview=el('preview'),msg=el('status'),meter=el('meter')
+const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('')
+let visitor=newId(),submission,file,version=0
+try{
+ const stored=localStorage.getItem('drawing.visitor')
+ if(stored && /^[a-f0-9]{32}$/.test(stored))visitor=stored
+ else localStorage.setItem('drawing.visitor',visitor)
+}catch{}
+let pairing='',linkTimer,linkSeq=0
+let offer=null,ready=false,printing=false,submitted=''
+function updatePrint(){
+ const id=el('receipt').textContent
+ const enabled=ready&&pairing&&offer?.printable===id&&offer?.version&&!printing&&submitted!==id&&!document.hidden
+ el('mobileStart').hidden=!enabled
+ if(!printing&&!enabled&&el('mobileDialog').open)el('mobileDialog').close()
+}
+function setOffer(data){
+ if(offer?.version!==data?.version&&el('mobileDialog').open)el('mobileDialog').close()
+ offer=data;updatePrint()
+}
+el('mobileStart').onclick=()=>{
+ if(el('mobileStart').hidden)return
+ el('pin').value='';el('paperOk').checked=false;el('phonePrint').disabled=true
+ el('printId').textContent=offer.printable;el('pinError').textContent=''
+ el('mobileDialog').showModal()
+}
+function validPrint(){return el('paperOk').checked&&/^[0-9]{4}$/.test(el('pin').value)}
+el('pin').oninput=el('paperOk').onchange=()=>{if(!printing)el('pinError').textContent='';el('phonePrint').disabled=!validPrint()||printing}
+el('backPrint').onclick=()=>el('mobileDialog').close()
+el('phonePrint').onclick=async()=>{
+ if(!el('mobileDialog').open||!validPrint()||printing||!offer||!pairing)return
+ const id=offer.printable,token=pairing
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),6000)
+ printing=true;el('phonePrint').disabled=true
+ el('pinError').textContent='正在核对设备状态…'
+ try{
+  const r=await fetch('pair',{method:'POST',signal:ctrl.signal,headers:{'X-Visitor':visitor,'X-Action':'print',
+    'X-Pair':token,'X-Receipt':id,'X-Paper':'1','X-Print-Code':el('pin').value,'X-Print-Version':offer.version}})
+  const data=await r.json()
+  if(r.ok&&data.accepted){
+   submitted=id
+   el('printMessage').textContent='已提交打印，请勿触碰设备，等待大屏更新。'
+  }else if(data.error==='pin'&&offer&&pairing===token&&!document.hidden){
+   el('pinError').textContent='打印码不正确，请核对大屏上的最新数字。'
+   el('pin').value='';el('pin').focus()
+   return
+  }else if(r.status===409){
+   el('printMessage').textContent='打印条件已变化，请核对大屏作品及设备状态。'
+  }else throw Error()
+ }catch{
+  submitted=id
+  el('printMessage').textContent='暂未确认是否启动，请查看大屏状态，勿重复操作。'
+ }finally{clearTimeout(timer);printing=false}
+ setOffer(null);poll()
+}
+const joinCode=new URLSearchParams(location.hash.slice(1)).get('pair')
+const pairKey='desk.ticket.'+visitor
+function pairNotice(text,on){
+ el('paired').hidden=false;el('paired').classList.toggle('off',!on)
+ el('linkText').textContent=text;el('unlink').hidden=!on
+}
+function saveTicket(token){
+ pairing=token
+ setOffer(null)
+ try{if(token)sessionStorage.setItem(pairKey,token);else sessionStorage.removeItem(pairKey)}catch{}
+}
+async function linkDesk(action,token){
+ const seq=++linkSeq
+ clearTimeout(linkTimer)
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),5000)
+ try{
+  const res=await fetch('pair',{method:'POST',headers:{'X-Visitor':visitor,'X-Action':action,'X-Pair':token},signal:ctrl.signal})
+  if(seq!==linkSeq)return
+  if(action==='leave'){pairNotice(res.ok?'已退出大屏。需要查看时请重新扫码。':'请检查大屏是否已退出。',false);return}
+  if(res.status===409){saveTicket('');pairNotice('大屏登录已结束。用本浏览器重扫大屏码可找回今天的作品，无需重复上传。',false);return}
+  if(!res.ok)throw Error()
+  const data=await res.json()
+  if(seq!==linkSeq)return
+  if(action==='join')saveTicket(data.ticket)
+  if(action==='beat'&&!document.hidden)setOffer(data)
+  pairNotice('已登录大屏 · 上传成功后即可关闭手机页面。',true)
+ }catch{
+  if(seq!==linkSeq)return
+  if(action==='leave'){pairNotice('网络中断，请在大屏点击退出。',false);return}
+  if(action==='join'){saveTicket('');pairNotice('无法连接大屏，请检查场馆 Wi-Fi 后重新扫码。',false);return}
+  setOffer(null)
+  pairNotice('手机正在重连，已提交的作品会在大屏继续处理。',false)
+ }finally{clearTimeout(timer)}
+ if(pairing)linkTimer=setTimeout(()=>linkDesk('beat',pairing),4500)
+}
+el('unlink').onclick=()=>{const t=pairing;saveTicket('');linkDesk('leave',t)}
+if(joinCode){
+ try{history.replaceState(null,'',location.pathname)}catch{}
+ pairNotice('正在登录现场大屏…',false);linkDesk('join',joinCode)
+}else{
+ try{pairing=sessionStorage.getItem(pairKey)||''}catch{}
+ if(pairing)linkDesk('beat',pairing)
+}
+function resumeDesk(){
+ if(pairing&&!document.hidden)linkDesk('beat',pairing)
+}
+document.addEventListener('visibilitychange',resumeDesk)
+window.addEventListener('online',resumeDesk)
+window.addEventListener('pageshow',e=>{if(e.persisted)resumeDesk()})
+const pendingKey='portrait.pending.'+visitor
+const headers=()=>({'X-Photo':'1','X-Visitor':visitor,'X-Submission':submission})
+function pending(value){
+ try{if(value)sessionStorage.setItem(pendingKey,value);else sessionStorage.removeItem(pendingKey)}catch{}
+}
+let ticker,lockUntil=0,syncing=false
+let pollTimer,pollVersion=0,lastReceipt='',lastTime=''
+const states={
+ received:[0,'照片已收到','正在等待绘画程序接收照片，请勿重复提交。'],
+ new:[0,'等待生成线稿','绘画程序已接收照片，请稍候。'],
+ generating:[1,'正在生成线稿','正在把你的照片转换为绘画线稿，请耐心等待。'],
+ ready:[2,'等待打印','线稿已生成。请在大屏查看成图，按提示放纸并确认打印。'],
+ drawing:[3,'正在打印','设备正在落笔绘制，请耐心等待。'],
+ drawn:[4,'打印完成','请向现场工作人员出示编号，核对并领取作品。'],
+ skipped:[-1,'本张未进入打印','请出示编号，让工作人员核对。'],
+ rejected:[-1,'本张已跳过','请联系现场工作人员核对。'],
+ gen_failed:[-1,'线稿生成失败','请出示编号联系工作人员，暂时不要重复上传。'],
+ draw_failed:[-1,'打印中断','请出示编号联系工作人员确认纸面情况。'],
+ unavailable:[-1,'暂时无法查询打印进度','主机已收到照片。请保留编号，向工作人员核对。']
+}
+function renderStage(data){
+ ready=data.status==='ready'
+ if(!ready)el('printMessage').textContent=''
+ updatePrint()
+ const [step,title,hint]=states[data.status]||states.unavailable
+ el('done').toggleAttribute('data-issue',step<0)
+ el('resultTitle').textContent=title
+ el('printIcon').textContent=step<0?'!':step===4||step===0?'✓':'…'
+ el('printHint').textContent=ready?(pairing?'请核对大屏上的线稿。显示打印码后，可在手机或大屏确认打印。':'请在大屏确认打印。如需手机操作，请先扫描大屏登录码。'):hint
+ el('steps').style.setProperty('--fill',Math.max(0,step)*20+'%')
+ Array.from(el('steps').children).forEach((item,i)=>{
+  item.className=i<step?'past':i===step?'now':''
+  if(i===step)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current')
+ })
+}
+function stopPoll(){++pollVersion;clearTimeout(pollTimer)}
+async function poll(){
+ stopPoll()
+ const v=pollVersion
+ if(document.hidden||el('done').hidden)return
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5500)
+ let delay=4000
+ try{
+  const r=await fetch('progress',{method:'POST',headers:{'X-Photo':'1','X-Visitor':visitor,'X-Receipt':el('receipt').textContent},signal:controller.signal})
+  if(!r.ok)throw Error()
+  const data=await r.json()
+  if(v!==pollVersion)return
+  renderStage(data)
+  if(data.status==='drawn'){el('updated').textContent='设备已报告完成';return}
+  if(['unavailable','rejected','skipped','gen_failed','draw_failed'].includes(data.status))delay=15000
+  el('updated').textContent='进度自动更新 · '+new Date().toLocaleTimeString('zh-CN',{hour12:false})
+ }catch{
+  if(v===pollVersion){ready=false;updatePrint()}
+  if(v===pollVersion)el('updated').textContent='连接中断，当前显示上次状态，正在重连…'
+ }finally{clearTimeout(timer)}
+ if(v===pollVersion)pollTimer=setTimeout(poll,delay)
+}
+function show(section){
+ if(section!=='done')stopPoll()
+ for(const id of ['form','sync','done'])el(id).hidden=id!==section
+}
+function received(id,lookup=true){
+ if(el('receipt').textContent!==id){
+  renderStage({status:'received'});el('updated').textContent='正在查询打印进度…'
+  el('stamp').textContent='照片编号'
+ }
+ pending(null);el('receipt').textContent=id;show('done')
+ URL.revokeObjectURL(preview.src);file=null;window.scrollTo(0,0)
+ poll()
+ if(lookup)syncQuota(true)
+}
+function tick(){
+ const seconds=Math.max(0,Math.ceil((lockUntil-Date.now())/1000))
+ el('clock').textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')
+ if(!seconds){clearInterval(ticker);syncQuota(true)}
+}
+async function syncQuota(fresh=false){
+ if(syncing)return
+ syncing=true;clearInterval(ticker)
+ if(!fresh){show('sync');el('syncText').textContent='正在查询收件记录…';el('refresh').hidden=true}
+ const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),6000)
+ try{
+  const r=await fetch('allowance',{method:'POST',headers:{'X-Photo':'1','X-Visitor':visitor},signal:abort.signal})
+  if(!r.ok)throw Error()
+  const q=await r.json()
+  lastReceipt=q.receipt||q.last||''
+  lastTime=q.time||''
+  el('lastPrint').hidden=!lastReceipt
+  el('rule').hidden=!q.minutes
+  el('rule').textContent='每 '+q.minutes+' 分钟可提交 1 张，提交前可换图'
+  el('again').hidden=!!q.remaining
+  el('cool').hidden=!q.remaining
+  if(q.remaining){
+   if(el('done').hidden||el('receipt').textContent!==q.receipt)received(q.receipt,false)
+   el('stamp').textContent='照片编号 · '+q.time+' 收件'
+   lockUntil=Date.now()+q.remaining*1000
+   ticker=setInterval(tick,1000);tick()
+  }else if(fresh){lockUntil=0}
+  else{
+   lockUntil=0
+   show('form');busy(false);resetSelection()
+   try{submission=sessionStorage.getItem(pendingKey);if(submission&&/^[0-9a-f]{32}$/.test(submission))checkReceipt()}catch{}
+  }
+ }catch{
+  if(!fresh){el('syncText').textContent='暂时连不上主机，请确认已连接场馆 Wi-Fi。';el('refresh').hidden=false}
+  else setTimeout(()=>{if(!el('done').hidden)syncQuota(true)},5000)
+ }finally{clearTimeout(timer);syncing=false}
+}
+el('refresh').onclick=()=>syncQuota()
+el('lastPrint').onclick=()=>{
+ if(!lastReceipt)return
+ received(lastReceipt,false);el('stamp').textContent='照片编号 · '+lastTime+' 收件'
+ syncQuota(true)
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){stopPoll();setOffer(null)}
+ else if(!el('done').hidden){poll();syncQuota(true)}
+})
+async function checkReceipt(){
+ ++version
+ busy(true);el('verify').hidden=true;meter.hidden=true;msg.textContent='正在核对主机收件记录…'
+ const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),6500)
+ let reason='暂时无法连接主机，请恢复 Wi-Fi 后核对收件。'
+ try{
+  const r=await fetch('receipt',{method:'POST',headers:headers(),signal:controller.signal})
+  const body=await r.text()
+  if(r.status===200&&/^P[A-F0-9]{12}$/.test(body)){received(body);return}
+  if(r.status===204)reason=file?'尚未查到收件记录，可直接重试当前照片。':'尚未查到收件记录，请稍后再核对，避免重复绘画。'
+  if(r.status===409)reason=body
+ }catch{}finally{clearTimeout(timer)}
+ busy(false);msg.textContent=reason;el('verify').hidden=false
+ if(file)send.textContent='重试当前照片'
+}
+el('verify').onclick=checkReceipt
+el('choose').onclick=()=>pick.click()
+el('camera').onclick=()=>shot.click()
+function busy(on){
+ for(const c of [pick,shot,send,el('camera'),el('choose')])c.disabled=on
+ el('change').hidden=on||!file
+ meter.hidden=!on
+}
+function resetSelection(){
+ file=null;send.disabled=true;send.hidden=true;el('change').hidden=true
+ URL.revokeObjectURL(preview.src);preview.hidden=true;el('art').removeAttribute('hidden')
+ el('choose').hidden=false;el('title').textContent='选一张喜欢的照片'
+ el('tip').textContent='推荐正面单人照，光线明亮，五官清晰。'
+ el('note').textContent='JPG / PNG / WebP · 最大 100 MB · 大图自动优化'
+ msg.textContent=''
+}
+let original={}
+function report(reason,info){
+ const options={method:'POST',keepalive:true,headers:{...headers(),...info,'X-Failure':reason}}
+ fetch('failure',options).catch(()=>{
+  window.addEventListener('online',()=>fetch('failure',options).catch(()=>{}),{once:true})
+ })
+}
+function select(input){
+ const f=input.files[0];if(!f)return
+ input.value=''
+ const v=++version
+ resetSelection()
+ const info={'X-Submission':newId(),'X-Original-Bytes':String(f.size),
+  'X-Format':f.type.toLowerCase().match(/^image\/([a-z0-9+.-]{1,32})$/)?.[1]||'unknown'}
+ function reject(reason,text){
+  if(v!==version)return
+  msg.textContent=text;report(reason,info)
+ }
+ if(f.size>100*1024*1024)return reject('too_large','照片超过 100 MB，请选择较小的照片。')
+ const heic=/^image\/hei[cf]$/i.test(f.type)||/\.hei[cf]$/i.test(f.name)
+ if(!heic&&!/^image\/(jpeg|png|webp)$/.test(f.type))return reject('unsupported','暂不支持此格式，请选择 JPG、PNG、WebP 或照片截图。')
+ msg.textContent='正在读取照片…'
+ const img=new Image(), url=URL.createObjectURL(f)
+ img.onload=async()=>{
+  const w=img.naturalWidth,h=img.naturalHeight
+  info['X-Pixels']=w+'x'+h
+  let upload=f
+  try{
+   if(v!==version)return
+   if(heic||w*h>24000000||f.size>12*1024*1024){
+    msg.textContent='正在优化照片，请稍候…'
+    await new Promise(resolve=>setTimeout(resolve,30))
+    if(v!==version)return
+    const canvas=document.createElement('canvas')
+    const scale=Math.min(1,2560/Math.max(w,h))
+    canvas.width=Math.max(1,Math.round(w*scale))
+    canvas.height=Math.max(1,Math.round(h*scale))
+    const ctx=canvas.getContext('2d')
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
+    ctx.drawImage(img,0,0,canvas.width,canvas.height)
+    upload=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.94))
+    canvas.width=canvas.height=1
+    if(!upload?.size)throw Error()
+   }
+   if(v!==version)return
+   file=upload;original=info;submission=info['X-Submission'];el('verify').hidden=true
+   URL.revokeObjectURL(preview.src);preview.src=URL.createObjectURL(file)
+   el('art').setAttribute('hidden','');el('choose').hidden=true
+   preview.hidden=send.hidden=el('change').hidden=send.disabled=false
+   el('lastPrint').hidden=true
+   msg.textContent=''
+   el('title').textContent='检查照片'
+   el('tip').textContent='请确认人像清晰、方向正确，轻触照片可换图。'
+   el('note').textContent=(upload!==f?'已优化 · ':'')+(file.size/1048576).toFixed(2)+' MB · '+w+' × '+h+' 原图'
+   send.textContent='下一步，确认上传'
+  }catch{reject('convert','照片优化失败，请选择 JPG 或截图。')}
+  finally{URL.revokeObjectURL(url)}
+ }
+ img.onerror=()=>{URL.revokeObjectURL(url);reject('decode','无法读取这张照片，请选择 JPG 或截图。')}
+ img.src=url
+}
+for(const input of [pick,shot])input.onchange=()=>select(input)
+send.onclick=()=>{
+ if(!file||send.disabled)return
+ el('finalPhoto').src=preview.src
+ const modal=el('confirmUpload')
+ if(typeof modal.showModal==='function')modal.showModal()
+ else if(window.confirm('确认上传这张照片吗？上传后将生成 AI 线稿，在现场大屏确认打印。'))upload()
+}
+el('cancelUpload').onclick=()=>el('confirmUpload').close()
+el('uploadNow').onclick=()=>{el('confirmUpload').close();upload()}
+function upload(){
+ if(!file||send.disabled)return
+ ++version;busy(true);msg.textContent='';meter.value=0;send.textContent='正在上传…'
+ const x=new XMLHttpRequest()
+ x.open('POST','photo');x.timeout=120000
+ pending(submission)
+ for(const [k,val] of Object.entries({...headers(),...original}))x.setRequestHeader(k,val)
+ x.upload.onprogress=e=>{if(e.lengthComputable){meter.value=Math.floor(e.loaded/e.total*100);send.textContent='已上传 '+meter.value+'%'}}
+ x.upload.onload=()=>{meter.removeAttribute('value');send.textContent='上传完成，正在保存…'}
+ function fail(reason){busy(false);msg.textContent=reason;send.textContent='重试上传'}
+ x.onerror=x.ontimeout=x.onabort=e=>{report(e.type==='error'?'network':e.type,original);checkReceipt()}
+ x.onload=()=>{
+  if(x.status!==200||!/^P[A-F0-9]{12}$/.test(x.responseText)){
+   if(x.status===413)report('http_413',original)
+   if(x.status===200)report('bad_receipt',original)
+   if(x.status===429&&x.getResponseHeader('Retry-After')){pending(null);syncQuota();return}
+   if(x.status>=500&&x.status!==507){checkReceipt();return}
+   if([400,413,429,507].includes(x.status))pending(null)
+   fail(x.status===413?'照片太大，请换一张。':x.status===404?'入口已失效，请重新扫码。':[400,409,429,503,507].includes(x.status)?x.responseText.slice(0,100):'未确认收件，请联系工作人员。');return
+  }
+  received(x.responseText)
+ }
+ x.send(file)
+}
+el('again').onclick=()=>{
+ show('form');busy(false);el('verify').hidden=true;el('lastPrint').hidden=!lastReceipt
+ resetSelection()
+}
+syncQuota()
+</script>
+</html>
+

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一笔画像 · 主机预览</title>
+<style>
+*{box-sizing:border-box} :root{--ink:#242338;--violet:#6444cb;--muted:#68677d;--line:#e5e3ec;--paper:#fff;--tint:#f2effd;--green:#16715b}
+body{margin:0;font:15px/1.5 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;background:#f7f7fa;color:var(--ink)}
+header,.row,.brand,.state,.jobtop,.actions,.hint,.cluster,.tag{display:flex;align-items:center}header,.row,.jobtop{justify-content:space-between}
+header{height:72px;background:white;border-bottom:1px solid var(--line);padding:0 2.4vw}
+.brand{font-weight:750;font-size:21px;letter-spacing:1px;gap:11px}.brand span{font-weight:500;color:var(--muted);font-size:15px;border-left:1px solid #dedce8;padding-left:18px;margin-left:8px}
+.cluster{gap:20px}.state{gap:8px;color:var(--muted);font-size:13px}.led{width:8px;height:8px;border-radius:8px;background:#d99b30}.online{background:#279b78;box-shadow:0 0 0 4px #e4f7f0}
+button,input{font:inherit;color:inherit}button{cursor:pointer;border:none;background:none;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px}button:hover{background:var(--tint);color:var(--violet)}button:focus-visible{outline:3px solid #a28df6}svg{vertical-align:middle;flex-shrink:0}
+#hide{border:1px solid var(--line);font-size:14px}
+main{display:grid;grid-template-columns:clamp(275px,23vw,370px) minmax(0,1fr);height:calc(100dvh - 72px);min-height:610px}
+aside{background:#fff;border-right:1px solid var(--line);padding:23px 16px 0;overflow:hidden;display:flex;flex-direction:column}
+aside>.row{padding:0 6px 17px}h1,h2,p,figure{margin:0}h2{font-size:18px}#follow{font-size:13px;color:var(--violet);padding:6px 9px;background:var(--tint)}
+#follow[aria-pressed=false]{background:#fff;border:1px solid var(--line)}
+#search{background:#f6f6fa;border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;font-size:14px}
+nav{display:flex;border-bottom:1px solid var(--line);gap:12px;margin:12px 0}nav button{border-radius:0;padding:10px 4px;color:var(--muted);font-size:14px}nav .sel{font-weight:650;color:var(--violet);box-shadow:0 2px var(--violet)}
+#list{overflow:auto;padding-bottom:18px;flex:1}.job{display:block;width:100%;text-align:left;border:1.5px solid transparent;margin-bottom:5px;padding:14px 12px;border-radius:14px}
+.job.current{background:#f3f0ff;border-color:#ad9aef;color:var(--ink)}
+.id{font:600 15px Consolas,monospace;letter-spacing:.2px}.job small{display:block;color:var(--muted);margin-top:8px}.tag{border-radius:7px;padding:3px 8px;font-size:12px;background:#eeeef3;color:#666576;white-space:nowrap}
+[data-tone=live]{background:#ece6fc;color:#5b36c0}[data-tone=ready]{background:#fff1d6;color:#986016}[data-tone=ok]{background:#dff6ed;color:var(--green)}[data-tone=error]{background:#ffebe6;color:#a9422a}
+article{padding:clamp(18px,2vw,36px) clamp(20px,2.55vw,48px);display:flex;flex-direction:column;gap:clamp(14px,2.4vh,28px);min-width:0;min-height:0;max-width:1800px;width:100%;margin:auto;height:100%}
+h1{font-size:clamp(21px,1.9vw,30px);letter-spacing:.4px;line-height:1.35}.sub{color:var(--muted);font-size:13px;margin-top:5px}.actions{gap:12px}.actions .tag{font-size:15px;font-weight:650;padding:7px 14px}
+#pair{display:grid;grid-template-columns:1fr 1fr;gap:20px;flex:1;min-height:0}
+figure,.track{background:white;border:1px solid var(--line);border-radius:18px;box-shadow:0 3px 10px #27244803}
+figure{padding:0 13px 13px;display:flex;flex-direction:column;min-width:0;min-height:0}figcaption{padding:12px 5px;font-weight:650;font-size:16px}.label{display:flex;align-items:center;gap:9px}.label svg{color:var(--violet)}
+.zoom{padding:5px;color:#76758b;border-radius:7px}.frame{flex:1;position:relative;background:#f2f1f5;overflow:hidden;border-radius:11px;display:grid;place-items:center;color:var(--muted);text-align:center}.frame img{position:absolute;width:100%;height:100%;object-fit:contain;inset:0}.frame span{padding:20px;font-size:14px}
+#artbox{background:#fff;border:1px dashed #e2dfed}.track{padding:15px 22px 16px}.track h2{font-size:15px}.track .row>span{font-size:12px;color:var(--muted)}
+ol{display:flex;list-style:none;padding:0;margin:16px 0 14px;gap:5px}li{flex:1;color:#838094;font-size:13px}li:before{content:'';display:block;height:6px;border-radius:5px;background:#efedf5;margin-bottom:7px}li.past:before,li.now:before{background:var(--violet)}li.now{font-weight:650;color:var(--violet)}li.now:before{background:#8464ed}
+.hint{background:#f6f4fd;border-radius:10px;color:#594496;padding:11px 14px;font-size:14px;gap:9px}
+#empty,#shield{display:grid;place-content:center;text-align:center;gap:16px;color:var(--muted)}#shield{position:fixed;inset:0;z-index:3;background:#f7f7fa}#resume{background:var(--violet);color:#fff}
+dialog{background:#191824f5;border:0;border-radius:16px;padding:16px;color:#fff;position:fixed;width:94vw;height:94vh}dialog::backdrop{background:#100e21a0}dialog img{width:100%;height:calc(100% - 52px);object-fit:contain}#close{background:white;color:var(--ink)}
+#warning{background:#fff2dc;color:#914611;text-align:center;position:fixed;top:0;left:0;right:0;padding:8px;z-index:2}
+[hidden]{display:none!important}
+@media(max-width:1100px){.jobtop{align-items:start;gap:6px}.id{font-size:14px}.tag{font-size:11px}.job{padding:10px 7px}#pair{gap:12px}article{padding:16px}.brand span{display:none}.track{padding:12px 16px}}
+@media(max-width:800px){main{display:flex;flex-direction:column;height:auto}header{height:62px}.cluster{gap:6px}.brand{font-size:16px}.state,#follow,.brand span{display:none}aside{order:2;height:50vh}article{height:auto}#pair{min-height:300px}figcaption{font-size:13px}.label svg{display:none}.actions .tag{font-size:13px}.track .row>span{display:none}li{font-size:11px}}
+</style>
+<header>
+<div class="brand"><svg width="38" height="38" viewBox="0 0 34 34"><rect width="34" height="34" rx="11" fill="#6341ce"/><path d="M6 23C22 -8 27 7 10 24Q27 9 19 24L28 18" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>一笔画像<span>主机预览</span></div>
+<div class="cluster"><div class="state"><i id="led" class="led"></i><span id="sync">正在读取任务</span></div><button id="hide"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l18 18M9 5q9-2 13 7l-2 3M5 6Q3 8 2 12q5 10 15 6M10 10a3 3 0 004 4"/></svg>隐藏画面</button></div>
+</header>
+<div id="warning" role="alert" hidden>暂时无法读取主机状态，以下为上次记录。正在重连…</div>
+<main>
+<aside>
+<div class="row"><h2>作品队列</h2><button id="follow" aria-pressed="true">自动跟随</button></div>
+<input id="search" type="search" aria-label="搜索照片编号" placeholder="输入照片编号或尾号">
+<nav><button data-mode="all" class="sel">全部</button><button id="active" data-mode="active">处理中</button><button data-mode="drawn">已完成</button></nav>
+<div id="list"></div>
+</aside>
+<div id="empty"><h2>等待照片上传</h2><p>收到新照片后将在这里展示</p></div>
+<article hidden id="work">
+<div class="row"><div><h1 id="name"></h1><div class="sub" id="meta"></div></div><div class="actions"><div class="tag" id="state"></div></div></div>
+<div id="pair">
+<figure><figcaption class="row"><span class="label"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="15" cy="9" r="1.6"/><path d="M3 17l6-6 10 10"/></svg>上传原图</span><button class="zoom" data-kind="photo" aria-label="放大原图"></button></figcaption>
+<div class="frame"><span id="photoMsg"></span><img hidden id="photo" alt="上传的照片"></div></figure>
+<figure><figcaption class="row"><span class="label"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"/><path d="M20 1v6M17 4h6"/></svg>AI 生成图</span><button class="zoom" data-kind="art" aria-label="放大生成图"></button></figcaption>
+<div class="frame" id="artbox"><span id="artMsg"></span><img hidden id="art" alt="AI 线稿"></div></figure>
+</div>
+<section class="track">
+<div class="row"><h2>制作进度</h2><span>只读预览 · 跟随主机状态更新</span></div>
+<ol id="steps"><li>收到照片</li><li>生成线稿</li><li>等待确认</li><li>设备绘制</li><li>绘制完成</li></ol>
+<div class="hint"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="8"/><path d="M10 9v5M10 5v2"/></svg><span id="hint"></span></div>
+</section>
+</article>
+</main>
+<section id="shield" hidden><h2>画面已隐藏</h2><button id="resume">恢复预览</button></section>
+<dialog id="zoom"><div class="row"><b id="largeTitle"></b><button id="close">关闭　×</button></div><img id="large" alt="放大预览"></dialog>
+<script>
+const $=id=>document.getElementById(id)
+const labels={
+received:['已收件',0,'live','等待绘画程序接收照片。'],
+new:['已接收',0,'live','已进入处理队列，正在等待生成。'],
+generating:['生成中',1,'live','AI 正在生成线稿，完成后将自动显示。'],
+ready:['待确认',2,'ready','请对照原图和线稿，核对原绘画程序当前提示的编号，换好纸后在原程序中确认打印。'],
+drawing:['绘制中',3,'live','设备正在绘制，请等待完成后再换纸。'],
+drawn:['已完成',4,'ok','绘画程序已报告完成，请核对作品和照片编号。'],
+gen_failed:['生成失败',0,'error','请在原绘画程序中查看生成失败原因。'],
+draw_failed:['绘制异常',2,'error','请先核对设备和纸面状态，再由工作人员处理。'],
+rejected:['已跳过',1,'','工作人员已跳过此任务。'],
+skipped:['未处理',0,'','绘画程序启动前已有这张照片，已跳过。'],
+unknown:['待核对',-1,'error','暂时无法识别任务状态。']}
+let items=[],selected='',follow=true,mode='all',listKey='',busy=false
+const active=j=>['new','received','generating','ready','drawing'].includes(j.status)
+function list(){
+ const q=$('search').value.trim().toUpperCase()
+ const matches=items.filter(j=>j.id.includes(q)&&(mode==='all'||(mode==='active'?active(j):j.status==='drawn')))
+ const key=JSON.stringify([matches,selected,mode])
+ if(key===listKey)return
+ listKey=key
+ $('active').textContent='处理中 '+items.filter(active).length
+ const nodes=matches.map(j=>{
+  const b=document.createElement('button'),[title,_,tone]=labels[j.status]
+  b.className='job'+(j.id===selected?' current':'')
+  b.innerHTML='<div class="jobtop"><span class="id"></span><span class="tag"></span></div><small></small>'
+  b.querySelector('.id').textContent=j.id
+  b.querySelector('.tag').textContent=title;b.querySelector('.tag').dataset.tone=tone
+  b.querySelector('small').textContent=j.submitted.slice(5).replace('T','  ')
+  b.onclick=()=>{follow=false;selected=j.id;render()}
+  return b
+ })
+ $('list').replaceChildren(...nodes)
+ if(!nodes.length)$('list').textContent='暂无匹配作品'
+}
+function picture(kind,j,available,note){
+ const img=$(kind),text=$(kind+'Msg'),src='image/'+j.id+'/'+kind
+ if(!available){img.hidden=true;img.removeAttribute('src');text.textContent=note;return}
+ if(img.getAttribute('src')===src)return
+ img.hidden=true;text.textContent='正在加载…'
+ img.onload=()=>{if(img.getAttribute('src')===src){img.hidden=false;text.textContent=''}}
+ img.onerror=()=>{img.hidden=true;text.textContent='图片暂不可用';img.removeAttribute('src')}
+ img.src=src
+}
+function render(){
+ if(follow||!items.some(j=>j.id===selected))selected=items[0]?.id||''
+ const j=items.find(r=>r.id===selected)
+ $('follow').textContent=follow?'自动跟随':'恢复跟随';$('follow').setAttribute('aria-pressed',String(follow))
+ list();$('empty').hidden=!!j;$('work').hidden=!j
+ if(!j)return
+ const [title,step,tone,hint]=labels[j.status]
+ $('name').textContent=j.id
+ $('meta').textContent='上传于 '+j.submitted.replace('T',' ')+(j.duration!=null?'　·　生成用时 '+Math.round(j.duration)+' 秒':'')
+ $('state').textContent=title;$('state').dataset.tone=tone
+ $('hint').textContent=hint
+ Array.from($('steps').children).forEach((node,i)=>node.className=i<step?'past':i===step?'now':'')
+ picture('photo',j,true,'')
+ picture('art',j,j.preview,j.status==='generating'?'正在生成线稿…':active(j)?'等待生成图':'暂无生成图')
+}
+async function load(){
+ if(busy||document.hidden||!$('shield').hidden)return
+ busy=true
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4500)
+ try{
+  const response=await fetch('jobs',{signal:controller.signal})
+  if(!response.ok)throw Error()
+  const data=await response.json();items=data.items
+  $('led').className='led online';$('sync').textContent='状态同步于 '+data.now;$('warning').hidden=true
+  render()
+ }catch{$('warning').hidden=false;$('led').className='led';$('sync').textContent='同步中断'}
+ finally{clearTimeout(timer);busy=false}
+}
+$('search').oninput=list
+$('follow').onclick=()=>{follow=true;$('search').value='';document.querySelector('[data-mode=all]').click();render();$('list').scrollTop=0}
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>{
+ document.querySelector('nav .sel').classList.remove('sel');b.classList.add('sel');mode=b.dataset.mode;list()
+}
+for(const b of document.querySelectorAll('.zoom')){
+ b.innerHTML='<svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg>'
+ b.onclick=()=>{const im=$(b.dataset.kind);if(im.hidden)return;$('large').src=im.src;$('largeTitle').textContent=selected+'　'+im.alt;$('zoom').showModal()}
+}
+$('close').onclick=()=>$('zoom').close()
+$('hide').onclick=()=>{$('zoom').close();$('shield').hidden=false}
+$('resume').onclick=()=>{$('shield').hidden=true;load()}
+document.addEventListener('visibilitychange',load)
+load();setInterval(load,2500)
+</script>
+</html>

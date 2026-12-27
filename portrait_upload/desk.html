@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="application-name" content="guest-station">
+<title>AI 画像馆</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf6ea;color:#193b39;font:16px/1.5 "Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif}
+button,select{font:inherit;color:inherit;cursor:pointer;border:0}button{font-weight:650;border-radius:14px;padding:13px 22px;background:#e4eee8}button:active{transform:translateY(1px)}
+button:disabled{cursor:default;opacity:.45}button:focus-visible,select:focus-visible,input:focus-visible{outline:4px solid #efa43c}
+body:before{content:'';position:fixed;inset:0;pointer-events:none;background:radial-gradient(#90764c1b .85px,transparent 1px) 0 0/18px 18px;z-index:-1}
+h1,h2,p,figure{margin:0}header,.row,.brand,.label,.footer,.cards,footer,.status,.pill,.terms,.actions{display:flex;align-items:center}
+header,.row,footer{justify-content:space-between}header{height:clamp(86px,12vh,124px);padding:0 4vw;border-bottom:1px solid #233e3621;background:#fffdf6}
+.brand{gap:1.6vw;font-size:clamp(20px,1.8vw,32px);font-weight:800;letter-spacing:2px}.brand img{width:clamp(148px,14vw,248px)}.brand span{border-left:1px solid #c9c8b8;padding-left:1.6vw}
+.status,.label,.actions{gap:12px}.status{color:#4a665d;font-size:15px}.status:before{content:'';width:10px;height:10px;border-radius:50%;background:#248363;box-shadow:0 0 0 5px #e0f1e7}
+main{padding:3.4vh 4vw;height:calc(100dvh - clamp(86px,12vh,124px));min-height:562px}
+#lobby{height:100%;border-radius:32px;overflow:hidden;position:relative;display:grid;grid-template-columns:1.25fr 1fr;align-items:center;background:radial-gradient(ellipse at 90% 80%,#24645b,transparent 63%),#103c39;color:#fffaf0;isolation:isolate}
+#lobby:before{position:absolute;content:'';inset:15px;border:1px solid #e6cd9045;border-radius:21px;z-index:-1}
+.intro{padding-left:6vw;align-self:center}.label{letter-spacing:3px;font-weight:600;color:#ffd38c;font-size:clamp(13px,1.2vw,20px)}.label:before{content:'';width:38px;height:2px;background:currentColor}
+.intro h1{font-size:clamp(42px,min(5.3vw,8.8vh),102px);line-height:1.27;letter-spacing:2px;margin:2.7vh 0}
+.intro h1 b{color:#ffce82}.intro p{font-size:clamp(16px,1.45vw,28px);color:#e2eee5;line-height:1.75}
+ol{list-style:none;display:flex;padding:0;margin:5vh 0 0;gap:1.6vw;align-items:center}
+ol li{display:flex;align-items:center;gap:8px;font-size:clamp(14px,1.25vw,24px);white-space:nowrap}
+ol b{border:1px solid #e8cd92;color:#ffd287;border-radius:50%;width:1.8em;height:1.8em;display:grid;place-items:center}
+#ornament{position:absolute;right:-4%;width:74%;height:115%;bottom:-11%;z-index:-1;pointer-events:none}
+.qrpanel{justify-self:center;text-align:center;background:#fffdf6;color:#173b36;width:min(33vw,56vh,560px);min-width:310px;padding:3vh 2.2vw 3vh;border-radius:30px;box-shadow:0 22px 60px #001d2260;transform:translateX(-2vw)}
+.qrpanel h2{font-size:clamp(22px,2.2vw,39px);letter-spacing:1px}.qrpanel p{color:#626e66;font-size:clamp(14px,1.2vw,20px);margin-top:5px}.qrpanel img{background:white;width:min(100%,39vh);aspect-ratio:1;display:block;margin:1.7vh auto;border-radius:12px;border:1px solid #e4e2d6}
+.qrpanel small{font-size:clamp(13px,1.1vw,19px);color:#6e7469}
+#work{max-width:1830px;margin:auto;height:100%;display:grid;grid-template-rows:auto 1fr auto;gap:2.3vh;min-height:0}
+#work h1{font-size:clamp(23px,2.2vw,42px)}.row small{font-size:14px;color:#59716b}#picker{padding:9px 14px;border:1px solid #cccbbd;background:#fffefa;border-radius:12px;font-weight:600}
+.cards{align-items:stretch;gap:1.6vw;min-height:0}
+figure{background:#fffef9;flex:1;display:flex;flex-direction:column;border:1px solid #e1dbc9;border-radius:21px;padding:0 13px 13px;min-width:0;min-height:0}
+figcaption{display:flex;gap:12px;align-items:center;padding:1.6vh 6px;font-size:clamp(17px,1.4vw,25px);font-weight:bold}figcaption b{color:#b87619;font:700 16px Georgia}
+.frame{position:relative;flex:1;display:grid;place-items:center;overflow:hidden;background:#f0eee8;border-radius:13px;text-align:center;color:#636e66}
+.frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#artFrame{background:white;border:1px dashed #d8d6cc}
+footer{border-radius:21px;padding:2.4vh 2.1vw;background:#143f3d;color:#fffef5;gap:3vw}
+.left{flex:1;min-width:0}#hint{color:#edf7ef;font-size:clamp(14px,1.15vw,21px);margin-top:13px}
+#stages{display:flex;gap:7px;list-style:none;margin:0;padding:0}
+#stages li{flex:1;text-align:left;color:#b3cdc6;font-size:clamp(13px,1.15vw,20px)}
+#stages li:before{content:'';display:block;height:6px;background:#42706b;border-radius:5px;margin-bottom:6px}
+#stages li.past:before,#stages li.now:before{background:#ffc064}
+#stages li.now{font-weight:bold;color:#ffce88}
+.primary{background:#ffc66e;color:#193b37;font-size:clamp(19px,1.6vw,28px);min-width:16vw;padding:16px 26px}
+#notice{max-width:25vw;color:#ffdc9f;font-size:clamp(16px,1.5vw,24px)}
+#mobileCode{color:#ffce82;font-weight:bold;text-align:center;white-space:nowrap}#digits{display:block;font:700 30px monospace;letter-spacing:4px}
+#exit{background:#f2eee3;color:#28403e}
+dialog{border:0;border-radius:26px;padding:28px;background:#fffdf6;color:#173c37;width:min(530px,90vw);text-align:center}
+dialog::backdrop{background:#051e20ba}dialog h2{font-size:27px}dialog p{font-size:16px;color:#506863}dialog img{height:22vh;max-width:95%;object-fit:contain;margin:12px 0}
+.terms{background:#f6ecd5;border-radius:12px;padding:14px;gap:10px;text-align:left;font-weight:650;margin:20px 0;cursor:pointer}.terms input{width:22px;height:22px;accent-color:#126056;flex-shrink:0}
+dialog .actions button{flex:1}dialog .primary{min-width:0;font-size:20px}
+#block{position:fixed;inset:0;display:grid;align-content:center;justify-items:center;gap:18px;background:#faf6ea;text-align:center;z-index:5}
+#block img{width:240px}#block p{font-size:21px}#paired{font-size:15px;color:#4f6f61}
+#network{font-weight:700}
+[hidden]{display:none!important}
+@media(max-width:900px){.intro{padding-left:4vw}.intro h1{font-size:39px}ol{gap:9px}ol b{display:none}.status{font-size:12px}.qrpanel{min-width:280px}#paired{display:none}}
+@media(orientation:portrait){#lobby{grid-template-columns:1fr;justify-items:center;text-align:center;padding:3vh 0}.intro{padding:0}.intro h1{font-size:5vw;margin:1vh 0}.intro h1 br{display:none}.label,ol{justify-content:center}ol{margin:1.5vh 0}.qrpanel{width:min(66vw,43vh);transform:none}.qrpanel img{width:min(95%,29vh)}.cards,footer{flex-direction:column;gap:12px}.cards{flex:1}.frame{min-height:100px}footer .left{width:100%}.brand span{display:none}#notice{max-width:none}}
+</style>
+<header><div class="brand"><img src="brand.png" alt="LINEART" id="logo"><span>AI 画像馆</span></div><div id="idle" class="status">扫码体验</div>
+<div id="logged" class="actions" hidden><span id="paired">我的画室</span><button id="extend" hidden>延长查看</button><button id="exit">退出登录</button></div></header>
+<main>
+<section id="lobby" hidden>
+<svg id="ornament" viewBox="0 0 850 630" fill="none" aria-hidden="true">
+<g stroke="#efc573" opacity=".28"><circle cx="565" cy="306" r="270"/><circle cx="565" cy="306" r="283" stroke-dasharray="2 11" stroke-width="4"/><circle cx="565" cy="306" r="303"/>
+<path d="M0 610Q20 385 192 524T490 449T850 580M-10 637Q15 420 184 540T490 470T850 609" stroke-width="2"/></g>
+<path d="M238 61q2 26 25 26-23 0-25 26-1-26-25-26 24 0 25-26M755 480q1 23 21 23-20 0-21 23-1-23-21-23 20 0 21-23" fill="#ffd079"/>
+<g transform="translate(160 366) rotate(28)" stroke="#100f0c" stroke-width="3"><path d="M0 134V-22L17-43l17 21v156l-17 44Z" fill="#f5c371"/><path d="M0 134h34l-17 44Z" fill="#ffebbd"/><path d="M12 163h10l-5 15Z" fill="#1c2423"/><path d="M10-22v156M25-22v156M0-18h34" stroke="#834129"/></g>
+</svg>
+<div class="intro"><div class="label">机器人绘画</div>
+<h1>一张照片，<br><b>一幅专属画像</b></h1>
+<p>用手机扫码，选择喜欢的照片。<br>已上传？用原手机浏览器重扫即可找回今天的作品。</p>
+<ol><li><b>1</b>扫码上传</li><li><b>2</b>查看线稿</li><li><b>3</b>放纸打印</li></ol></div>
+<div class="qrpanel"><h2>扫码登录画室</h2><p>请先连接场馆 Wi-Fi</p>
+<img id="qr" alt="扫码登录本机画室"><small id="ttl">二维码自动更新</small></div></section>
+<section id="work" hidden>
+<div class="row"><div><h1 id="title"></h1><small id="subtitle"></small></div><select id="picker" aria-label="选择我的照片"></select></div>
+<div class="cards">
+<figure><figcaption><b>01</b>我的照片</figcaption><div class="frame"><span id="photoMsg">请在手机上选择照片并确认上传</span><img id="photo" alt="我的照片" hidden></div></figure>
+<figure><figcaption><b>02</b>AI 生成图</figcaption><div class="frame" id="artFrame"><span id="artMsg">上传后将在这里生成线稿</span><img id="art" alt="我的线稿" hidden></div></figure>
+</div>
+<footer><div class="left"><ul id="stages"><li>上传照片</li><li>生成线稿</li><li>放好画纸</li><li>正在打印</li><li>完成</li></ul>
+<div id="hint"></div></div>
+<div id="mobileCode" hidden>手机打印码<b id="digits"></b></div><div id="notice"></div><button id="start" class="primary" hidden>确认打印</button></footer>
+</section>
+</main>
+<section id="block"><img src="brand.png" alt="LINEART"><p id="network" style="color:#193b39">正在连接画室…</p>
+</section>
+<dialog id="confirm"><h2>画纸和设备都准备好了吗？</h2>
+<img id="proof" alt="待打印的线稿"><p id="number"></p>
+<label class="terms"><input type="checkbox" id="paper">我已放好并固定画纸，双手和物品已离开机械臂活动区。</label>
+<div class="actions"><button id="cancel">返回查看</button><button class="primary" disabled id="print">确认并开始打印</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id)
+let screenId=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
+try{
+ const prev=sessionStorage.getItem('studio.screen')
+ if(/^[a-f0-9]{32}$/.test(prev))screenId=prev
+ sessionStorage.setItem('studio.screen',screenId)
+}catch{}
+let session='',chosen='',latest='',items=[],version='',polling=false,job=null,submitting=false
+const phases={
+ received:['照片已收到',0,'照片已保存，可以关闭手机页面。'],
+ new:['等待生成',0,'照片已进入队列，可关闭手机页面，在这里等待线稿。'],
+ generating:['正在生成你的线稿',1,'现在可以关闭手机页面。线稿生成后会自动显示在这里，请留在现场确认。'],
+ ready:['请放好画纸',2,'确认设备已停止，在指定位置放平并固定一张画纸。双手离开后再点确认打印。'],
+ drawing:['正在为你绘制',3,'请勿触碰画纸和设备，等待绘制完成后再取画。'],
+ drawn:['你的画像已完成',4,'请按现场指引取画。离开前请退出登录。'],
+ gen_failed:['生成失败',0,'请联系工作人员核对照片编号。'],
+ draw_failed:['绘制中断',2,'请勿移动设备，请联系工作人员处理。'],
+ skipped:['未进入打印',0,'请联系工作人员核对编号。'],rejected:['已跳过',1,'请联系工作人员核对编号。']
+}
+async function api(action,data={}){
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),5000)
+ try{
+  const response=await fetch(action,{method:'POST',headers:{'Content-Type':'application/json','X-Desk':'1'},
+    body:JSON.stringify({screen:screenId,ui:3,session,...data}),signal:ctrl.signal})
+  if(!response.ok)throw Error(String(response.status))
+  if(action==='art'||action==='photo')return await response.blob()
+  return await response.json()
+ }finally{clearTimeout(timer)}
+}
+function clearImages(){
+ $('mobileCode').hidden=true;$('digits').textContent=''
+ $('confirm').close();$('proof').removeAttribute('src')
+ for(const k of ['photo','art']){
+  const im=$(k);im.hidden=true;im.onload=null
+  if(im.src.startsWith('blob:'))URL.revokeObjectURL(im.src)
+  im.removeAttribute('src')
+ }
+ version='';job=null
+}
+function forget(){
+ clearImages();items=[];session=chosen=latest='';$('picker').replaceChildren()
+ $('logged').hidden=$('work').hidden=true;$('idle').hidden=false
+}
+function shield(text){
+ forget();$('lobby').hidden=true;$('qr').removeAttribute('src');$('network').textContent=text;$('block').hidden=false
+}
+function updateButton(){
+ $('start').hidden=!(job?.allowed&&!submitting&&!$('photo').hidden&&!$('art').hidden)
+ $('notice').hidden=!$('start').hidden
+}
+async function loadImage(kind,j){
+ const v=version,s=session
+ const im=$(kind)
+ try{
+  const blob=await api(kind,{id:j.id,version:v})
+  if(version!==v||session!==s)return
+  im.onload=()=>{if(version===v&&session===s){im.hidden=false;$(kind+'Msg').textContent='';updateButton()}}
+  im.src=URL.createObjectURL(blob)
+ }catch{if(version===v){$(kind+'Msg').textContent='暂时无法读取图片';version=''}}
+}
+function showJob(busy){
+ const j=items.find(r=>r.id===chosen)
+ if(!j){
+  clearImages();$('title').textContent='登录成功，请在手机上传照片';$('subtitle').textContent='仅展示本次登录访客今天的作品'
+  $('photoMsg').textContent='请在手机上选择照片并确认上传';$('artMsg').textContent='上传后将在这里生成线稿'
+ }else if(j.version!==version){
+  clearImages();version=j.version;job=j
+  $('photoMsg').textContent=j.photo?'正在读取照片…':'未找到原图'
+  $('artMsg').textContent=j.art?'正在读取线稿…':j.status==='generating'?'AI 正在生成线稿…':'等待线稿'
+  if(j.photo)loadImage('photo',j)
+  if(j.art)loadImage('art',j)
+ }
+ job=j
+ const [title,n,hint]=phases[j?.status]||['等待上传',-1,'扫描登录后，请保持手机页面打开。上传成功后即可关闭手机页面。']
+ if(j){
+  $('title').textContent=busy&&j.status==='ready'?'请等待设备空闲':title
+  $('subtitle').textContent='照片编号  '+j.id+'　·　'+j.uploaded+' 上传'
+ }
+ Array.from($('stages').children).forEach((li,i)=>li.className=i<n?'past':i===n?'now':'')
+ $('notice').textContent=busy?'设备使用中':j?.status==='ready'?'正在核对打印条件':j?.status==='drawn'?'请记得退出':j?'无需重复上传':'等待手机上传'
+ $('hint').textContent=busy&&j?.status==='ready'?'请勿放纸或触碰设备，等上一张绘制结束。':hint
+ if(!j?.allowed)$('confirm').close()
+ updateButton()
+}
+let epoch=0
+async function sync(){
+ if(polling||document.hidden)return
+ polling=true;const e=epoch
+ try{
+  const visible=job?.allowed&&!$('start').hidden&&!submitting&&!$('confirm').open
+  const d=await api('view',visible?{displayed:job.id,previewVersion:version}:{})
+  if(e!==epoch)return
+  $('block').hidden=true
+  if(!d.session){
+   if(session)forget()
+   $('lobby').hidden=false;$('idle').textContent=d.busy?'绘制中，请勿触碰设备':'扫码体验'
+   if($('qr').dataset.key!==d.code||!$('qr').hasAttribute('src')){
+    $('qr').dataset.key=d.code;$('qr').src='code/'+d.code
+   }
+   $('ttl').textContent='一次性二维码 · '+d.ttl+' 秒后刷新'
+   return
+  }
+  $('lobby').hidden=true;$('idle').hidden=true;$('qr').removeAttribute('src')
+  if(session!==d.session){forget();session=d.session}
+  $('idle').hidden=true;$('logged').hidden=$('work').hidden=false
+  items=d.items
+  const left=d.remaining
+  $('paired').textContent=left==null?(items.length?'我的画室 · 大屏独立处理':'我的画室 · 等待上传'):'自动退出 '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
+  $('extend').hidden=!(left!=null&&items[0]?.status==='ready')
+  if(latest!==items[0]?.id){
+   latest=items[0]?.id;chosen=latest
+   $('picker').replaceChildren(...items.map(j=>new Option(j.uploaded+' · '+j.id,j.id)))
+  }
+  $('picker').hidden=items.length<2
+  showJob(d.busy)
+  const match=d.mobile&&d.mobile.id===job?.id&&d.mobile.version===version&&!$('confirm').open
+  $('mobileCode').hidden=!match
+  $('digits').textContent=match?d.mobile.pin:'' 
+ }catch(err){shield(err.message==='423'?'已有画室窗口，请返回原窗口。':'连接已中断，正在重连…')}
+ finally{polling=false}
+}
+$('picker').onchange=()=>{chosen=$('picker').value;showJob(false);sync()}
+$('start').onclick=()=>{
+ if(!job?.allowed||submitting||$('start').hidden)return
+ $('paper').checked=false;$('print').disabled=true;$('proof').src=$('art').src
+ $('number').textContent='照片编号 '+job.id
+ $('mobileCode').hidden=true;$('confirm').showModal();sync()
+}
+$('paper').onchange=()=>$('print').disabled=!$('paper').checked
+$('cancel').onclick=()=>$('confirm').close()
+$('print').onclick=async()=>{
+ if(!$('confirm').open||!job?.allowed||!$('paper').checked||submitting)return
+ submitting=true;$('print').disabled=true;$('confirm').close();updateButton()
+ $('notice').textContent='正在核对任务…'
+ try{await api('print',{id:job.id,version,paper:true})}
+ catch{$('notice').textContent='请核对设备状态'}
+ finally{submitting=false;sync()}
+}
+async function leave(){
+ ++epoch
+ const req=api('exit').catch(()=>{})
+ shield('正在退出…');await req;sync()
+}
+$('exit').onclick=leave
+$('extend').onclick=async()=>{try{await api('extend')}catch{}sync()}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){++epoch;shield('请稍候…')}else sync()})
+window.addEventListener('pagehide',()=>{++epoch;shield('请稍候…')})
+sync();setInterval(sync,1500)
+</script>
+</html>
+

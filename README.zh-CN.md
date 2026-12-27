@@ -150,6 +150,7 @@ lineart/
 │  ├─ comfy.py                # ComfyUI HTTP 客户端
 │  └─ plotter.py              # 二值图 → SVG（填充/中心线/走笔）
 ├─ tests/test_offline.py      # 离线单测：提示词拼装 + SVG 转换
+├─ portrait_upload/           # 扫码上传和现场大屏（见里面的 README.md）
 ├─ attic/                     # 已下线的 SD15/FLUX/提词线路，仅存档
 └─ out/<日期-时间>/qwen_edit/ # 每次运行的产物
 ```

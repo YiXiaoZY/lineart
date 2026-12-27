@@ -1,0 +1,14 @@
+# 首次启动自动生成的密钥，以及带密钥的二维码入口
+.*-key
+入口.png
+扫码入口.html
+start-error.log
+
+# 访客照片、记录、日志和运行环境
+archive/
+uploads/
+logs/
+runtime/
+.packages/
+backup-*/
+*.sqlite3*

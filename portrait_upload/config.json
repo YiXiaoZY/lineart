@@ -1,0 +1,9 @@
+{
+  "address": "auto",
+  "port": 8866,
+  "folder": "D:/lineart_data/uploads",
+  "archive": "D:/lineart_data/archive",
+  "delivery": "customer_folder",
+  "cooldown_minutes": 3,
+  "print_state": "D:/lineart_data/results/state.json"
+}
