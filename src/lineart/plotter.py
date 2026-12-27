@@ -282,20 +282,67 @@ def stitch_paths(paths: list[tuple[np.ndarray, bool]], max_gap: float = 6.0,
         return paths
     cos_lim = math.cos(math.radians(max_angle))
     items = [(np.array(p, dtype=np.float64), bool(c)) for p, c in paths]
+    # _join 只看 a 的尾端到 b 两端的距离，先用数组筛掉够不着的；配对顺序和逐对比较完全一致
+    heads = np.array([p[0] for p, _ in items]).reshape(-1, 2)
+    tails = np.array([p[-1] for p, _ in items]).reshape(-1, 2)
     merged = True
     while merged:
         merged = False
         for i in range(len(items)):
-            for j in range(i + 1, len(items)):
+            near = np.minimum(np.hypot(*(heads[i + 1:] - tails[i]).T),
+                              np.hypot(*(tails[i + 1:] - tails[i]).T))
+            for j in np.flatnonzero(near <= max_gap + 1e-6) + i + 1:
                 joined = _join(items[i], items[j], max_gap, cos_lim)
                 if joined is not None:
                     items[i] = (joined, False)
                     items.pop(j)
+                    heads[i], tails[i] = joined[0], joined[-1]
+                    heads = np.delete(heads, j, axis=0)
+                    tails = np.delete(tails, j, axis=0)
                     merged = True
                     break
             if merged:
                 break
     return items
+
+
+# ---------------------------------------------------------------- 粗线补笔
+def fill_paths(binary: np.ndarray, paths: list[tuple[np.ndarray, bool]], pen: float,
+               simplify: float = 0.8) -> list[tuple[np.ndarray, bool]]:
+    """中心线只有一笔宽；比笔尖粗的地方（眼睑、眉毛、瞳孔）沿轮廓往里再补几圈，画出来才有粗细。
+
+    pen = 笔尖宽度（像素）。另外把中心线整个漏掉的小墨点（高光圈、小瞳孔）补成一个小圈。
+    """
+    ink = (binary > 0).astype(np.uint8)
+
+    def rings(mask: np.ndarray) -> list[tuple[np.ndarray, bool]]:
+        found, _ = cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+        out = []
+        for c in found:
+            pts = cv2.approxPolyDP(c, simplify, True).reshape(-1, 2).astype(np.float64)
+            if len(pts) >= 3 and cv2.arcLength(c, True) >= pen:
+                out.append((pts, True))
+        return out
+
+    extra: list[tuple[np.ndarray, bool]] = []
+    # 开运算只留下比 1.5 个笔尖还粗的部分，普通线条不受影响
+    d = max(3, int(round(pen * 1.5)) | 1)
+    wide = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (d, d)))
+    depth = cv2.distanceTransform(np.pad(wide, 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    inset = pen / 2
+    while (depth > inset).any():
+        extra += rings((depth > inset).astype(np.uint8))
+        inset += pen * 0.8
+
+    canvas = np.zeros(ink.shape, np.uint8)
+    for pts, closed in [*paths, *extra]:
+        cv2.polylines(canvas, [np.round(pts).astype(np.int32)], closed, 1, 3)
+    count, lab, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
+    touched = set(np.unique(lab[canvas > 0]).tolist())
+    for i in range(1, count):
+        if i not in touched and stats[i, cv2.CC_STAT_AREA] >= pen * pen:
+            extra += rings((lab == i).astype(np.uint8))
+    return extra
 
 
 # ---------------------------------------------------------------- 路径生成
@@ -491,6 +538,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="中心线模式：短于该像素长度的毛刺丢弃")
     ap.add_argument("--stitch-gap", type=float, default=6.0,
                     help="中心线模式：端点相距小于该值且方向接得上的断线自动缝合，0 = 不缝合")
+    ap.add_argument("--fill-pen", type=float, default=0.0,
+                    help="走笔模式：笔尖宽度（像素），比它粗的线多补几圈画出粗细；0 = 只画中心线")
     ap.add_argument("--no-keep-holes", action="store_true",
                     help="兼容旧命令；骨架图已保留闭环，不再额外补洞")
     ap.add_argument("--precision", type=int, default=2, help="坐标保留小数位")
@@ -514,6 +563,8 @@ def main(argv: list[str] | None = None) -> int:
         if not paths:
             print("骨架为空，检查阈值/输入是否全白", file=sys.stderr)
             return 1
+        if args.fill_pen > 0:
+            paths = [*paths, *fill_paths(binary, paths, args.fill_pen)]
         auto_w = estimate_stroke_width(binary, skeleton)
         per_path = args.stroke_width <= 0
         width_px = args.stroke_width if args.stroke_width > 0 else auto_w

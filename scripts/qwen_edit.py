@@ -13,6 +13,8 @@
     python scripts/qwen_edit.py 输入.png --ref 沙发.png -p "把猫放到沙发上"
     python scripts/qwen_edit.py 输入.png --no-svg         # 只要 PNG，不转 SVG
     python scripts/qwen_edit.py --doctor                  # 查模型文件/磁盘/ComfyUI
+    python scripts/qwen_edit.py 输入.png --backend dashscope   # 用阿里百炼出图（花钱，Key 在 .env）
+    python scripts/qwen_edit.py --doctor --backend dashscope  # 只验证 Key，不计费
 """
 
 from __future__ import annotations
@@ -39,9 +41,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from lineart.comfy import ComfyClient, ComfyError  # noqa: E402
+from lineart.dashscope import DashScopeClient, DashScopeError  # noqa: E402
 
 DEFAULT_CONFIG = ROOT / "configs" / "qwen_edit.yaml"
+ENV_FILE = ROOT / ".env"
+BACKENDS = ("comfy", "dashscope")
 FALLBACK = {
+    "backend": "comfy",
     "comfy": {"base_url": "http://127.0.0.1:8188", "timeout_s": 1800},
     "comfy_path": str(Path.home() / "Documents" / "ComfyUI"),
     "models": {
@@ -99,6 +105,9 @@ MODEL_DIRS = {
 }
 
 
+ANIMAL_TYPES = ("dog", "cat", "animal")
+
+
 def _deep_merge(base: dict, override: dict) -> dict:
     out = dict(base)
     for key, value in (override or {}).items():
@@ -114,6 +123,21 @@ def load_config(path: Path) -> dict:
     if path.exists():
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     return _deep_merge(FALLBACK, data)
+
+
+def select_backend(cfg: dict, name: str = "", *, base_prompt: bool = False) -> tuple[str, dict]:
+    """定下用哪个后端；dashscope: 节里的 prompt/describe/output 覆盖公共配置。
+
+    base_prompt=True：仍用公共的 prompt 和 output（本地模型那套），对比提示词时用。
+    """
+    backend = name or str(cfg.get("backend") or "comfy")
+    if backend not in BACKENDS:
+        raise ValueError(f"backend 只能是 {' / '.join(BACKENDS)}，现在是 {backend!r}")
+    if backend == "comfy":
+        return backend, cfg
+    section = cfg.get("dashscope") or {}
+    keys = ("describe",) if base_prompt else ("prompt", "describe", "output")
+    return backend, _deep_merge(cfg, {k: section[k] for k in keys if section.get(k)})
 
 
 def gb(num_bytes: float) -> str:
@@ -168,9 +192,45 @@ def subject_from_attrs(path: Path | None) -> str:
     return ""
 
 
+def describe_with_dashscope(image: Path, cfg: dict) -> tuple[str, dict]:
+    """用百炼的视觉模型列出这个人的发型和穿戴；不写缓存，不留游客照片的描述。"""
+    from lineart.describe import _clean_json
+
+    section = cfg["describe"]
+    attrs = _clean_json(dashscope_client(cfg).ask(
+        image, str(section["question"]), model=str(section["api_model"])))
+    subject = str(attrs.get("description") or "").strip()
+    if not subject:
+        raise ValueError("看图模型没有给出描述")
+    print(f"[qwen] 主体描述 {subject}")
+    return subject, attrs
+
+
+FACE_QUESTION = (
+    "这是一张黑白线稿。找出画面里每个角色（人或动物）的每只眼睛（连同上下眼睑）、每条眉毛、鼻子和嘴，"
+    '只输出 JSON：{"boxes": [[x1, y1, x2, y2], ...]}，每个五官一个框，坐标是相对整张图的 0 到 1000。')
+
+
+def find_face_boxes(drawing: Path, cfg: dict) -> list[tuple[float, float, float, float]]:
+    """让看图模型标出线稿里五官的位置，返回 0~1 的框。"""
+    answer = dashscope_client(cfg).ask(
+        drawing, FACE_QUESTION, model=str(cfg["describe"]["api_model"]))
+    num = r"\s*(\d+(?:\.\d+)?)\s*"
+    boxes = []
+    # 模型给的 JSON 外形不固定（一个大对象、每个五官一个对象……），直接取每组四个数
+    for found in re.findall(rf"\[{num},{num},{num},{num}\]", answer):
+        x1, y1, x2, y2 = (float(v) / 1000 for v in found)
+        # 五官不会很大；框得离谱的不要，免得整片头发都被当成五官
+        if 0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1 and (x2 - x1) < 0.3 and (y2 - y1) < 0.2:
+            boxes.append((x1, y1, x2, y2))
+    return boxes
+
+
 def describe_subject(image: Path, cfg: dict, *, refresh: bool = False) -> tuple[str, dict]:
     """先看图抽关键词（缓存到 work/describe/<stem>.json），返回 (主体描述, 属性)。"""
     section = cfg.get("describe") or {}
+    if section.get("source") == "dashscope":
+        return describe_with_dashscope(image, cfg)
     cache_dir = Path(section.get("cache_dir") or "work/describe")
     if not cache_dir.is_absolute():
         cache_dir = ROOT / cache_dir
@@ -210,13 +270,38 @@ def _log_keywords(attrs: dict, subject: str, cache: Path, quiet: bool,
     print(f"[qwen] 关键词来源 {cache}（{where}）")
 
 
+def matching_subject_rules(cfg: dict, subject: str, attrs: dict | None) -> list[tuple[str, str]]:
+    """prompt.subject_rules 里和本图主体对得上的规则：subject_type 同名，或主体描述含关键词。"""
+    rules = (cfg.get("prompt") or {}).get("subject_rules") or {}
+    attrs = attrs or {}
+    stype = str(attrs.get("subject_type") or "").strip().lower()
+    haystack = " ".join(str(attrs.get(k) or "") for k in ("subject", "subject_en", "features", "pose")) + " " + subject
+    haystack = haystack.lower()
+    out = []
+    for name, rule in rules.items():
+        rule = rule or {}
+        words = [str(w).lower() for w in (rule.get("keywords") or []) if str(w).strip()]
+        # 主体是人时不能说「主体是一只狗」，换成合影用的那句
+        text = str(rule.get("with_person" if stype == "person" else "text") or "").strip()
+        if text and (stype == str(name).lower() or any(w in haystack for w in words)):
+            out.append((str(name), text))
+    return out
+
+
 def build_instruction(cfg: dict, *, style_override: str = "",
                       attrs_path: Path | None = None,
-                      subject_override: str = "") -> tuple[str, dict]:
+                      subject_override: str = "",
+                      attrs: dict | None = None) -> tuple[str, dict]:
     """拼出编辑指令：中文骨架 + 风格词都来自 configs/qwen_edit.yaml。"""
     section = cfg.get("prompt") or {}
     style = load_style(cfg, style_override)
+    if attrs is None and attrs_path:
+        try:
+            attrs = json.loads(Path(attrs_path).read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            attrs = None
     subject = (subject_override or subject_from_attrs(attrs_path) or "主体")
+    rules = matching_subject_rules(cfg, subject, attrs)
     subject_skip = [str(x).lower() for x in (section.get("subject_skip_words") or [])]
     if subject_skip and subject != "主体":
         # 只删掉冲突的词（striped），不要把整段主体描述丢掉
@@ -243,7 +328,10 @@ def build_instruction(cfg: dict, *, style_override: str = "",
             tags.append(cleaned)
     tags = tags[: int(section.get("max_style_tags", 8) or 8)]
 
-    template = str(section.get("template") or "").strip() or (
+    # 只有动物的照片用动物那份模板，否则会凭空多画一个人
+    stype = str((attrs or {}).get("subject_type") or "").strip().lower()
+    animal = str(section.get("template_animal") or "").strip() if stype in ANIMAL_TYPES else ""
+    template = animal or str(section.get("template") or "").strip() or (
         "把图1重画成{style}：{subject}，线条尽量少，只保留主体和神态，"
         "纯白背景，黑色干净线条，不涂色、不加阴影、不画灰底。"
     )
@@ -251,6 +339,8 @@ def build_instruction(cfg: dict, *, style_override: str = "",
                     .replace("{style}", style["label"])
                     .replace("{style_name}", style["name"])
                     .replace("{tags}", "、".join(tags)))
+    for _name, rule_text in rules:
+        text = f"{text.rstrip('。')}。{rule_text}"
     if section.get("append_style_tags", True) and tags:
         text = f"{text.rstrip('。')}。画面要求：{', '.join(tags)}。"
 
@@ -262,6 +352,7 @@ def build_instruction(cfg: dict, *, style_override: str = "",
         "label": style["label"],
         "subject": subject,
         "style_tags": tags,
+        "subject_rules": [name for name, _ in rules],
     }
     return text, meta
 
@@ -354,6 +445,23 @@ def validate_graph(client: ComfyClient, graph: dict) -> list[str]:
     return problems
 
 
+# ---------------------------------------------------------------- 百炼
+def dashscope_client(cfg: dict) -> DashScopeClient:
+    section = cfg.get("dashscope") or {}
+    return DashScopeClient.from_env(ENV_FILE, timeout_s=float(section.get("timeout_s") or 300))
+
+
+def doctor_dashscope(cfg: dict) -> int:
+    try:
+        client = dashscope_client(cfg)
+        client.check_key()
+    except DashScopeError as exc:
+        print(f"百炼不可用: {exc}")
+        return 1
+    print(f"百炼 Key 有效 | 模型 {client.model}（账号有没有欠费要实际出图才知道）")
+    return 0
+
+
 # ---------------------------------------------------------------- doctor
 def doctor(cfg: dict) -> int:
     comfy = Path(cfg["comfy_path"]).expanduser()
@@ -396,8 +504,14 @@ def doctor(cfg: dict) -> int:
 
 
 # ---------------------------------------------------------------- 后处理：二值化 + SVG
-def binarize(png: Path, threshold: int) -> Path:
-    """提取黑色墨线，过滤彩色填充；原始 PNG 不变，返回 <stem>_line.png。"""
+def binarize(png: Path, threshold: int, *, drop_color: bool = True,
+             smooth: float = 0.0) -> Path:
+    """提取黑色墨线，过滤彩色填充；原始 PNG 不变，返回 <stem>_line.png。
+
+    drop_color=False：图本来就没有上色时用。细线边缘的抗锯齿像素常带一点色偏，
+    按颜色过滤会把线啃出缺口，细化后断成一截一截。
+    smooth>0：先轻微模糊再取阈值，抹平线边缘的毛刺（毛刺细化后会长出碎枝，把长线切断）。
+    """
     import numpy as np
 
     out = png.with_name(f"{png.stem}_line.png")
@@ -406,10 +520,15 @@ def binarize(png: Path, threshold: int) -> Path:
         rgb = np.asarray(im.convert("RGBA"), dtype=np.float32)
         alpha = rgb[:, :, 3:4] / 255.0
         color = rgb[:, :, :3] * alpha + 255.0 * (1.0 - alpha)
+        if smooth > 0:
+            import cv2
+            color = cv2.GaussianBlur(color, (0, 0), smooth)
         brightest = color.max(axis=2)
         chroma = brightest - color.min(axis=2)
         # 深蓝裙子等深色填充也应过滤；保留接近中性的黑色笔画。
-        ink = (brightest <= threshold) & ((brightest <= 32) | (chroma <= brightest * 0.10 + 2))
+        ink = brightest <= threshold
+        if drop_color:
+            ink &= (brightest <= 32) | (chroma <= brightest * 0.10 + 2)
         bw = np.where(ink, 0, 255).astype(np.uint8)
         Image.fromarray(bw).convert("1").save(out)
     return out
@@ -512,8 +631,55 @@ def hollow_solid(png: Path, *, min_area: int = 2500,
     return changed
 
 
+def hollow_outside(line_png: Path, boxes: list[tuple[float, float, float, float]],
+                   original: Path | None = None, *, thick: int = 19, min_area: int = 500,
+                   count_only: bool = False) -> int:
+    """五官框以外的黑块只留轮廓线。比 thick 细的算普通线条，不动。
+
+    original：模型原图，同样的位置一起改掉，预览才和画出来的一致。count_only：只数有几处，不改图。
+    """
+    import cv2
+    import numpy as np
+
+    line = cv2.imdecode(np.fromfile(line_png, np.uint8), cv2.IMREAD_COLOR)
+    ink = (line.max(axis=2) < 128).astype(np.uint8)
+    h, w = ink.shape
+    solid = cv2.morphologyEx(ink, cv2.MORPH_OPEN,
+                             cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (thick, thick)))
+    for x1, y1, x2, y2 in boxes:
+        px, py = 0.15 * (x2 - x1) + 0.005, 0.15 * (y2 - y1) + 0.005   # 框稍微放大一点
+        solid[int(max(0, y1 - py) * h):int((y2 + py) * h) + 1,
+              int(max(0, x1 - px) * w):int((x2 + px) * w) + 1] = 0
+    count, lab, stats, _ = cv2.connectedComponentsWithStats(solid, 8)
+    if count_only:
+        return int((stats[1:, cv2.CC_STAT_AREA] >= min_area).sum())
+    grow = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))
+    touched = np.zeros((h, w), np.uint8)
+    changed = 0
+    for i in range(1, count):
+        if stats[i, cv2.CC_STAT_AREA] < min_area:
+            continue
+        # 往外长几个像素把毛边一起收进来，再抹平，轮廓才不会是锯齿
+        blob = cv2.dilate((lab == i).astype(np.uint8), grow) & ink
+        blob = (cv2.GaussianBlur(blob.astype(np.float32), (0, 0), 3) > 0.5).astype(np.uint8)
+        contours, _ = cv2.findContours(blob, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+        area = cv2.dilate(blob, np.ones((7, 7), np.uint8))
+        line[(area > 0) & (blob > 0)] = 255
+        cv2.drawContours(line, [c for c in contours if len(c) >= 30], -1, (0, 0, 0), 4)
+        touched |= area
+        changed += 1
+    if changed:
+        cv2.imencode(".png", line)[1].tofile(line_png)
+        if original:
+            img = cv2.imdecode(np.fromfile(original, np.uint8), cv2.IMREAD_COLOR)
+            if img.shape == line.shape:
+                img[touched > 0] = line[touched > 0]
+                cv2.imencode(".png", img)[1].tofile(original)
+    return changed
+
+
 def to_svg(line_png: Path, *, stroke_width: float = 0.0,
-           min_length: float = 6.0) -> Path:
+           min_length: float = 6.0, fill_pen: float = 0.0) -> Path:
     """同时出保真填充矢量和机器人中心线，返回走笔文件以兼容调用方。"""
     from lineart import plotter
 
@@ -527,6 +693,8 @@ def to_svg(line_png: Path, *, stroke_width: float = 0.0,
         raise RuntimeError(f"vector 返回 {code}")
     argv = [str(line_png), str(svg), "--plotter", "--quiet",
             "--simplify", "1.2", "--min-length", str(min_length)]
+    if fill_pen > 0:
+        argv += ["--fill-pen", str(fill_pen)]
     if stroke_width > 0:
         argv += ["--stroke-width", str(stroke_width)]
     code = plotter.main(argv)
@@ -536,6 +704,14 @@ def to_svg(line_png: Path, *, stroke_width: float = 0.0,
 
 
 # ---------------------------------------------------------------- 主流程
+def make_out_dir(out: Path | None, cfg: dict) -> Path:
+    if out is None:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        out = ROOT / cfg["output"].get("dir", "out") / stamp / "qwen_edit"
+    out.mkdir(parents=True, exist_ok=True)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="Qwen-Image-Edit-2511 FP8：一句话改图（单独一条线）",
@@ -565,6 +741,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cfg", type=float, default=None, dest="cfg_scale")
     ap.add_argument("--megapixels", type=float, default=None)
     ap.add_argument("--no-lightning", action="store_true", help="不用 4 步 LoRA（改回 20 步普通采样）")
+    ap.add_argument("--backend", choices=BACKENDS, default="",
+                    help="comfy = 本地模型，dashscope = 阿里百炼（花钱）；默认按配置 backend")
+    ap.add_argument("--base-prompt", action="store_true",
+                    help="百炼也用公共 prompt 那套提示词（对比用）")
     ap.add_argument("--doctor", action="store_true", help="只检查环境，不生成")
     ap.add_argument("--dry-run", action="store_true", help="只校验工作流，不排队")
     ap.add_argument("--svg", dest="svg", action="store_true", default=None,
@@ -575,10 +755,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
 
-    cfg = load_config(args.config)
+    try:
+        backend, cfg = select_backend(load_config(args.config), args.backend,
+                                      base_prompt=args.base_prompt)
+    except ValueError as exc:
+        print(f"[qwen] {exc}", file=sys.stderr)
+        return 2
 
     if args.doctor:
-        return doctor(cfg)
+        return doctor_dashscope(cfg) if backend == "dashscope" else doctor(cfg)
 
     if args.image is None:
         ap.error("需要给一张输入图（除了 --doctor）")
@@ -616,71 +801,92 @@ def main(argv: list[str] | None = None) -> int:
         try:
             prompt, style_meta = build_instruction(
                 cfg, style_override=args.style, attrs_path=args.attrs,
-                subject_override=subject)
+                subject_override=subject, attrs=attrs_meta or None)
         except ValueError as exc:
             print(f"[qwen] {exc}", file=sys.stderr)
             return 2
 
-    client = ComfyClient(cfg["comfy"]["base_url"], timeout_s=int(cfg["comfy"]["timeout_s"]))
-
-    # 先上传（工作流里 LoadImage 只认 ComfyUI 的 input 目录）
-    t0 = time.time()
-    uploaded = [client.upload_image(args.image, subfolder="lineart_qwen")]
-    for ref in args.ref[:2]:
-        uploaded.append(client.upload_image(ref, subfolder="lineart_qwen"))
-    upload_s = time.time() - t0
-
-    graph = build_graph(cfg, uploaded, prompt, seed=seed, steps=steps,
-                        cfg_scale=cfg_scale, use_lightning=use_lightning,
-                        megapixels=megapixels)
-
-    if args.dry_run:
-        problems = validate_graph(client, graph)
-        if problems:
-            print("[dry-run] 工作流有问题:")
-            for p in problems:
-                print("  -", p)
-            return 1
-        print(f"[dry-run] 工作流校验通过：{len(graph)} 个节点，"
-              f"steps={steps} cfg={cfg_scale} lightning={use_lightning} seed={seed}")
-        if not args.quiet:
-            print(json.dumps(graph, ensure_ascii=False, indent=2)[:2000])
-        return 0
-
-    if not args.quiet:
-        print(f"[qwen] 模型 {cfg['models']['unet']}")
-        print(f"[qwen] 指令 {prompt}")
-        if style_meta:
-            print(f"[qwen] 风格 {style_meta['label']}（{style_meta['style']}）"
-                  f"来自 {style_meta['config']}")
-        print(f"[qwen] steps={steps} cfg={cfg_scale} lightning={use_lightning} "
-              f"seed={seed} 约 {megapixels:g}MP（首次加载 19GB 权重，慢是正常的）")
-
-    t1 = time.time()
-    try:
-        prompt_id = client.submit(graph)
-        if not args.quiet:
-            print(f"[qwen] 已排队 {prompt_id}，等出图…")
-        entry = client.wait(prompt_id)
-        images = client.history_images(entry)
-        if not images:
-            raise ComfyError("工作流没有产出图片")
-    except ComfyError as exc:
-        print(f"[qwen] 失败: {exc}", file=sys.stderr)
-        return 1
-    gen_s = time.time() - t1
-
-    if args.out is not None:
-        out_dir = args.out
-    else:
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        out_dir = ROOT / cfg["output"].get("dir", "out") / stamp / "qwen_edit"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
+    uploaded: list[str] = []
+    graph: dict = {}
+    api_info: dict = {}
     saved: list[Path] = []
-    for idx, image in enumerate(images):
-        stem = args.image.stem + ("" if idx == 0 else f"_{idx}")
-        saved.append(client.download(image, out_dir / f"{stem}.png"))
+    upload_s = 0.0
+    if backend == "dashscope":
+        params = dict((cfg.get("dashscope") or {}).get("params") or {})
+        params["seed"] = seed
+        if args.dry_run:
+            print(f"[dry-run] 百炼参数 {json.dumps(params, ensure_ascii=False)}")
+            print(f"[dry-run] 指令 {prompt}")
+            return 0
+        t1 = time.time()
+        out_dir = make_out_dir(args.out, cfg)
+        try:
+            api = dashscope_client(cfg)
+            if not args.quiet:
+                print(f"[qwen] 百炼 {api.model} seed={seed}")
+                print(f"[qwen] 指令 {prompt}")
+            dest = out_dir / f"{args.image.stem}.png"
+            api_info = api.generate([args.image, *args.ref[:2]], prompt, dest, params)
+        except DashScopeError as exc:
+            print(f"[qwen] 失败: {exc}", file=sys.stderr)
+            return 1
+        api_info.update(model=api.model, params=params)
+        saved.append(dest)
+        gen_s = time.time() - t1
+    else:
+        client = ComfyClient(cfg["comfy"]["base_url"], timeout_s=int(cfg["comfy"]["timeout_s"]))
+
+        # 先上传（工作流里 LoadImage 只认 ComfyUI 的 input 目录）
+        t0 = time.time()
+        uploaded = [client.upload_image(args.image, subfolder="lineart_qwen")]
+        for ref in args.ref[:2]:
+            uploaded.append(client.upload_image(ref, subfolder="lineart_qwen"))
+        upload_s = time.time() - t0
+
+        graph = build_graph(cfg, uploaded, prompt, seed=seed, steps=steps,
+                            cfg_scale=cfg_scale, use_lightning=use_lightning,
+                            megapixels=megapixels)
+
+        if args.dry_run:
+            problems = validate_graph(client, graph)
+            if problems:
+                print("[dry-run] 工作流有问题:")
+                for p in problems:
+                    print("  -", p)
+                return 1
+            print(f"[dry-run] 工作流校验通过：{len(graph)} 个节点，"
+                  f"steps={steps} cfg={cfg_scale} lightning={use_lightning} seed={seed}")
+            if not args.quiet:
+                print(json.dumps(graph, ensure_ascii=False, indent=2)[:2000])
+            return 0
+
+        if not args.quiet:
+            print(f"[qwen] 模型 {cfg['models']['unet']}")
+            print(f"[qwen] 指令 {prompt}")
+            if style_meta:
+                print(f"[qwen] 风格 {style_meta['label']}（{style_meta['style']}）"
+                      f"来自 {style_meta['config']}")
+            print(f"[qwen] steps={steps} cfg={cfg_scale} lightning={use_lightning} "
+                  f"seed={seed} 约 {megapixels:g}MP（首次加载 19GB 权重，慢是正常的）")
+
+        t1 = time.time()
+        try:
+            prompt_id = client.submit(graph)
+            if not args.quiet:
+                print(f"[qwen] 已排队 {prompt_id}，等出图…")
+            entry = client.wait(prompt_id)
+            images = client.history_images(entry)
+            if not images:
+                raise ComfyError("工作流没有产出图片")
+        except ComfyError as exc:
+            print(f"[qwen] 失败: {exc}", file=sys.stderr)
+            return 1
+        gen_s = time.time() - t1
+
+        out_dir = make_out_dir(args.out, cfg)
+        for idx, image in enumerate(images):
+            stem = args.image.stem + ("" if idx == 0 else f"_{idx}")
+            saved.append(client.download(image, out_dir / f"{stem}.png"))
 
     wants_svg = bool(cfg["output"].get("svg", True)) if args.svg is None else args.svg
     line_png: Path | None = None
@@ -688,8 +894,22 @@ def main(argv: list[str] | None = None) -> int:
     if wants_svg:
         try:
             # 后处理只操作黑白副本，保留模型生成的原始彩色 PNG。
-            line_png = binarize(saved[0], int(cfg["output"].get("binarize_threshold", 160)))
-            if cfg["output"].get("hollow_solid", True):
+            line_png = binarize(saved[0], int(cfg["output"].get("binarize_threshold", 160)),
+                                drop_color=bool(cfg["output"].get("drop_color", True)),
+                                smooth=float(cfg["output"].get("smooth", 0) or 0))
+            boxes = []
+            # 整张图都没有黑块就不用再问一次五官在哪（省几秒）
+            if (backend == "dashscope" and cfg["output"].get("solid_only_in_face")
+                    and hollow_outside(line_png, [], count_only=True)):
+                try:
+                    boxes = find_face_boxes(saved[0], cfg)
+                except Exception as exc:  # noqa: BLE001  找不到五官就退回按面积判断
+                    print(f"[qwen] 找五官失败（{type(exc).__name__}: {exc}），只去掉大块黑", file=sys.stderr)
+            if boxes:
+                hollowed = hollow_outside(line_png, boxes, saved[0])
+                if hollowed:
+                    print(f"[qwen] 把五官以外 {hollowed} 处黑块改成了线条")
+            elif cfg["output"].get("hollow_solid", True):
                 hollowed = hollow_solid(line_png, min_area=int(cfg["output"].get("hollow_min_area", 2500)))
                 if hollowed:
                     print(f"[qwen] 把 {hollowed} 处实心黑块改成了线条")
@@ -701,20 +921,26 @@ def main(argv: list[str] | None = None) -> int:
                 line_png,
                 stroke_width=float(cfg["output"].get("svg_stroke_width", 0) or 0),
                 min_length=float(cfg["output"].get("svg_min_length", 6) or 6),
+                fill_pen=float(cfg["output"].get("svg_fill_pen", 0) or 0),
             )
         except Exception as exc:  # noqa: BLE001  SVG 失败不该让整次生成算失败
             print(f"[qwen] SVG 转换失败: {exc}", file=sys.stderr)
 
     sidecar = out_dir / f"{args.image.stem}.json"
+    local_meta = {
+        "steps": steps, "cfg": cfg_scale,
+        "lightning": use_lightning, "megapixels": megapixels,
+        "models": cfg["models"],
+        "uploaded": uploaded,
+    }
     sidecar.write_text(json.dumps({
+        "backend": backend,
         "prompt": prompt,
         "instruction_meta": style_meta,
         "image": str(args.image),
         "refs": [str(r) for r in args.ref],
-        "seed": seed, "steps": steps, "cfg": cfg_scale,
-        "lightning": use_lightning, "megapixels": megapixels,
-        "models": cfg["models"],
-        "uploaded": uploaded,
+        "seed": seed,
+        **({"dashscope": api_info} if backend == "dashscope" else local_meta),
         "line_png": str(line_png) if line_png else None,
         "svg": str(svg_path) if svg_path else None,
         "vector_svg": str(svg_path.with_name(svg_path.name.replace("_plotter.svg", "_vector.svg"))) if svg_path else None,
@@ -722,7 +948,7 @@ def main(argv: list[str] | None = None) -> int:
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    if args.keep:
+    if args.keep and graph:
         (out_dir / "workflow.json").write_text(
             json.dumps(graph, ensure_ascii=False, indent=2), encoding="utf-8")
 

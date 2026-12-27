@@ -52,6 +52,26 @@ python scripts\qwen_edit.py 图.png --seed 1795579591
 
 ---
 
+## 用阿里百炼出图（花钱，不占显卡）
+
+```powershell
+# 1. 把 .env.example 复制成 .env，填上北京地域的 Key，然后验证（不计费）
+python scripts\qwen_edit.py --doctor --backend dashscope
+
+# 2. 出一张（照片会发给阿里百炼）
+python scripts\qwen_edit.py 图.png --backend dashscope
+
+# 3. 新旧提示词对比，生成一页网页；不加 --yes 只报调用次数
+python scripts\compare_api.py 照片文件夹 --yes
+```
+
+现在默认就用百炼；想换回本地模型：把 `configs/qwen_edit.yaml` 的 `backend` 改成 `comfy`，或临时加 `--backend comfy`。
+百炼专用的提示词、出图尺寸和取线参数在同一文件的 `dashscope:` 节，不影响本地模型。
+换模型改 `.env` 里的 `DASHSCOPE_IMAGE_MODEL`。
+换了粗细不同的笔，要改 `dashscope.output` 里的 `svg_fill_pen`（笔尖宽度，像素；6 约等于 0.5 mm）。
+
+---
+
 ## 主体怎么来的
 
 ```

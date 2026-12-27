@@ -11,12 +11,14 @@
 """
 from __future__ import annotations
 
+import base64
 import importlib.util
-import json
+import io
 import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -237,6 +239,165 @@ class TestColorLineExtraction(unittest.TestCase):
                 self.assertEqual(int(after[160, 160, 0]), 255)
 
 
+class TestDashScope(unittest.TestCase):
+    """百炼后端：不联网，HTTP 用假的顶替。"""
+
+    def setUp(self):
+        from lineart import dashscope
+        self.ds = dashscope
+        self.qe = _load_qwen_edit()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.photo = self.tmp / "photo.jpg"
+        im = Image.new("RGB", (400, 200), "white")
+        exif = im.getexif()
+        exif[0x0112] = 6                       # 手机竖拍：需要转 90 度
+        exif[0x010F] = "SECRET-CAMERA"
+        im.save(self.photo, exif=exif)
+
+    def _client(self, *responses, **kw):
+        client = self.ds.DashScopeClient("k", retries=1, **kw)
+        client._session = mock.Mock()
+        client._session.post.side_effect = list(responses)
+        return client
+
+    @staticmethod
+    def _resp(status, body):
+        return mock.Mock(status_code=status, json=lambda: body, text="")
+
+    def _ok(self):
+        buf = io.BytesIO()
+        Image.new("RGB", (8, 8), "white").save(buf, "PNG")
+        url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+        return self._resp(200, {"output": {"choices": [{"message": {"content": [{"image": url}]}}]},
+                                "usage": {"output_image_count": 1}, "request_id": "r1"})
+
+    def test_env_file_parsing(self):
+        env = self.tmp / ".env"
+        env.write_text('\ufeff# 注释\nA= "x=1" \n\nB=\n', encoding="utf-8")
+        self.assertEqual(self.ds.read_env_file(env), {"A": "x=1", "B": ""})
+        self.assertEqual(self.ds.read_env_file(self.tmp / "none"), {})
+
+    def test_missing_key_is_clear(self):
+        with mock.patch.dict("os.environ", {}, clear=True):
+            with self.assertRaisesRegex(self.ds.DashScopeError, "DASHSCOPE_API_KEY"):
+                self.ds.DashScopeClient.from_env(self.tmp / "none")
+
+    def test_photo_is_rotated_and_exif_removed(self):
+        raw = base64.b64decode(self.ds.encode_image(self.photo).split(",", 1)[1])
+        with Image.open(io.BytesIO(raw)) as im:
+            self.assertEqual(im.size, (200, 400))
+            self.assertEqual(len(im.getexif()), 0)
+        self.assertNotIn(b"SECRET-CAMERA", raw)
+
+    def test_generate_saves_png_and_sends_params(self):
+        client = self._client(self._ok())
+        info = client.generate([self.photo], "画", self.tmp / "o.png", {"size": "1024*1264", "seed": 7})
+        self.assertEqual(info["request_id"], "r1")
+        self.assertTrue((self.tmp / "o.png").is_file())
+        sent = client._session.post.call_args.kwargs["json"]
+        self.assertEqual(sent["parameters"], {"n": 1, "watermark": False, "size": "1024*1264", "seed": 7})
+        self.assertEqual([list(c) for c in sent["input"]["messages"][0]["content"]], [["image"], ["text"]])
+
+    def test_retries_busy_but_not_bad_key_or_timeout(self):
+        busy = self._resp(429, {"code": "Throttling", "message": "m"})
+        with mock.patch.object(self.ds.time, "sleep"):
+            client = self._client(busy, self._ok())
+            client.generate([self.photo], "画", self.tmp / "o.png")
+            self.assertEqual(client._session.post.call_count, 2)
+            for bad in (self._resp(401, {"code": "InvalidApiKey", "message": "m"}),
+                        self.ds.requests.ReadTimeout()):      # 超时可能已计费，不能自动重发
+                client = self._client(bad, self._ok())
+                with self.assertRaises(self.ds.DashScopeError):
+                    client.generate([self.photo], "画", self.tmp / "o.png")
+                self.assertEqual(client._session.post.call_count, 1)
+
+    def test_backend_overrides_only_apply_to_dashscope(self):
+        cfg = self.qe.load_config(self.qe.DEFAULT_CONFIG)
+        name, local = self.qe.select_backend(cfg, "comfy")
+        self.assertEqual(name, "comfy")
+        self.assertIs(local, cfg)
+        _, api = self.qe.select_backend(cfg, "dashscope")
+        self.assertEqual(api["describe"]["source"], "dashscope")
+        self.assertFalse(api["output"]["drop_color"])
+        self.assertNotEqual(api["prompt"]["template"], cfg["prompt"]["template"])
+        self.assertNotIn("包包", self.qe.build_instruction(api)[0])
+        _, base = self.qe.select_backend(cfg, "dashscope", base_prompt=True)
+        self.assertEqual(base["prompt"], cfg["prompt"])
+        self.assertEqual(base["output"], cfg["output"])
+
+    def test_photo_description_goes_into_prompt_and_is_not_cached(self):
+        _, api = self.qe.select_backend(self.qe.load_config(self.qe.DEFAULT_CONFIG), "dashscope")
+        api["describe"]["cache_dir"] = str(self.tmp / "cache")
+        answer = '```json\n{"subject_type": "person", "description": "年轻男性，戴宽檐帽"}\n```'
+        fake = mock.Mock(ask=mock.Mock(return_value=answer))
+        with mock.patch.object(self.qe, "dashscope_client", return_value=fake):
+            subject, attrs = self.qe.describe_subject(self.photo, api)
+        self.assertEqual(attrs["subject_type"], "person")
+        self.assertIn("戴宽檐帽", self.qe.build_instruction(api, subject_override=subject)[0])
+        self.assertFalse((self.tmp / "cache").exists())
+
+    def test_animal_photo_uses_animal_template(self):
+        """只有动物的照片不能用「小人」模板，否则会凭空多画一个人。"""
+        _, api = self.qe.select_backend(self.qe.load_config(self.qe.DEFAULT_CONFIG), "dashscope")
+        cat = self.qe.build_instruction(api, subject_override="两只短毛猫", attrs={"subject_type": "cat"})[0]
+        person = self.qe.build_instruction(api, subject_override="短发", attrs={"subject_type": "person"})[0]
+        self.assertIn("不要画人", cat)
+        self.assertNotIn("小人", cat)
+        self.assertIn("小人", person)
+        for text in (cat, person):
+            self.assertIn("空白的白纸", text)
+
+    def test_face_boxes_parsed_from_any_json_shape(self):
+        answer = '{"boxes": [[100, 200, 200, 260]]}, {"boxes": [[300,200,400,260],[0,0,900,900]]}'
+        fake = mock.Mock(ask=mock.Mock(return_value=answer))
+        with mock.patch.object(self.qe, "dashscope_client", return_value=fake):
+            boxes = self.qe.find_face_boxes(self.photo, {"describe": {"api_model": "m"}})
+        self.assertEqual(boxes, [(0.1, 0.2, 0.2, 0.26), (0.3, 0.2, 0.4, 0.26)])   # 框住大半张图的丢掉
+
+    def test_black_outside_face_becomes_outline(self):
+        """五官框里的黑块保留；别处的黑块镂空成轮廓；普通线条不动。"""
+        import cv2
+        img = np.full((400, 400, 3), 255, np.uint8)
+        cv2.circle(img, (100, 100), 20, (0, 0, 0), -1)          # 瞳孔
+        cv2.rectangle(img, (200, 200), (300, 300), (0, 0, 0), -1)   # 黑衣服
+        cv2.line(img, (20, 350), (180, 350), (0, 0, 0), 6)
+        line, orig = self.tmp / "线.png", self.tmp / "原.png"
+        for p in (line, orig):
+            cv2.imencode(".png", img)[1].tofile(p)
+        box = [(0.18, 0.18, 0.32, 0.32)]
+        self.assertEqual(self.qe.hollow_outside(line, [], count_only=True), 2)
+        self.assertEqual(self.qe.hollow_outside(line, box, orig), 1)
+        for p in (line, orig):
+            out = cv2.imdecode(np.fromfile(p, np.uint8), 0)
+            self.assertEqual(out[100, 100], 0)
+            self.assertEqual(out[250, 250], 255)
+            self.assertEqual(out[350, 100], 0)
+            self.assertLess(out[240:260, 192:210].min(), 128)   # 边缘还有轮廓线
+
+    def test_ask_and_arrearage_hint(self):
+        ok = self._resp(200, {"output": {"choices": [{"message": {"content": [{"text": " 好 "}]}}]}})
+        self.assertEqual(self._client(ok).ask(self.photo, "?", model="m"), "好")
+        with self.assertRaisesRegex(self.ds.DashScopeError, "欠费"):
+            self._client(self._resp(400, {"code": "Arrearage", "message": "m"})).ask(
+                self.photo, "?", model="m")
+
+    def test_cli_end_to_end_without_network(self):
+        def fake(_self, images, prompt, dest, params):
+            _circle_png(dest)
+            return {"usage": {}, "request_id": "r"}
+        out = self.tmp / "out"
+        with mock.patch.dict("os.environ", {"DASHSCOPE_API_KEY": "secret-key"}), \
+                mock.patch.object(self.ds.DashScopeClient, "ask",
+                                  return_value='{"subject_type": "person", "description": "短发"}'), \
+                mock.patch.object(self.ds.DashScopeClient, "generate", fake):
+            code = self.qe.main([str(self.photo), "--backend", "dashscope", "--out", str(out), "--quiet"])
+        self.assertEqual(code, 0)
+        self.assertTrue((out / "photo_plotter.svg").is_file())
+        meta = (out / "photo.json").read_text(encoding="utf-8")
+        self.assertEqual(json.loads(meta)["backend"], "dashscope")
+        self.assertNotIn("secret-key", meta)
+
+
 class TestPupilCleanup(unittest.TestCase):
     def _paint(self, path: Path) -> None:
         im = Image.new("RGB", (400, 400), "white")
@@ -360,6 +521,29 @@ class TestPlotter(unittest.TestCase):
         ring = (np.array([[0, 0], [10, 0], [10, 10], [0, 10]], float), True)
         line = (np.array([[11, 0], [30, 0]], float), False)
         self.assertEqual(len(plotter.stitch_paths([ring, line], max_gap=6.0)), 2)
+
+    def test_fill_pen_thickens_only_wide_strokes(self):
+        """宽 16 的线补笔后按笔尖宽度画回去要基本填满；宽 4 的线不加笔画。"""
+        import cv2
+        wide, thin = np.zeros((120, 200), np.uint8), np.zeros((120, 200), np.uint8)
+        cv2.line(wide, (30, 60), (170, 60), 255, 16)
+        cv2.line(thin, (30, 60), (170, 60), 255, 4)
+        def center(b):
+            return plotter.trace_skeleton(plotter.zhang_suen(b), 1.2, 12)
+        self.assertEqual(plotter.fill_paths(thin, center(thin), 6), [])
+        paths = center(wide)
+        both = [*paths, *plotter.fill_paths(wide, paths, 6)]
+        self.assertLess(plotter.coverage(paths, wide, smooth=0, thick=6)[1], 0.5)
+        iou, recall = plotter.coverage(both, wide, smooth=0, thick=6)
+        self.assertGreater(recall, 0.93)
+        self.assertGreater(iou, 0.85)
+
+    def test_fill_pen_keeps_small_dot_dropped_by_min_length(self):
+        import cv2
+        dot = np.zeros((60, 60), np.uint8)
+        cv2.circle(dot, (30, 30), 4, 255, -1)
+        self.assertEqual(plotter.trace_skeleton(plotter.zhang_suen(dot), 1.2, 12), [])
+        self.assertEqual(len(plotter.fill_paths(dot, [], 6)), 1)
 
     def test_blank_image_gives_no_paths(self):
         with tempfile.TemporaryDirectory() as tmp:

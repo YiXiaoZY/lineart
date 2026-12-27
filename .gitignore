@@ -16,3 +16,6 @@ smoke_in/
 # 本地模型目录和测试图片不上传
 models/
 data/
+
+# API Key 不提交
+.env
