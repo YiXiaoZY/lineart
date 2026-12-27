@@ -1,0 +1,17 @@
+# 局域网生图服务（scripts/serve.py 读这个文件），放在算力主机上
+service:
+  host: 0.0.0.0          # 0.0.0.0 = 局域网可访问；只想本机用就写 127.0.0.1
+  port: 8700
+  token: ""              # 设了以后客户端要带同样的 token；也可用环境变量 LINEART_TOKEN
+  jobs_dir: work/jobs    # 每个任务一个目录：input.png、out/、log.txt、job.json
+  max_upload_mb: 200
+  max_queue: 20
+  job_timeout_s: 1800
+  keep_hours: 24         # 游客照片和结果保留多久，过期自动删
+  styles: []             # 允许的风格，空 = 不限制
+  python: ""             # 跑 qwen_edit.py 的 Python，空 = 和服务同一个
+  comfy_url: http://127.0.0.1:8188
+  # ---- 显卡和别的服务轮流用（一台 8GB 显卡放两个服务时才填）----
+  comfy_dir: ""          # 填 ComfyUI 目录 = 由本服务按需启动/关闭；空 = 自己用 comfy_qwen.ps1 启动
+  pause_task: ""         # 生图期间停掉的 Windows 计划任务名，空闲后自动启动回来
+  idle_release_s: 60     # 队列空了多久才让出显卡

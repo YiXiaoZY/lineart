@@ -1,0 +1,12 @@
+# 轻薄本自动处理程序（scripts/kiosk.py 读这个文件）
+kiosk:
+  uploads_dir: D:/lineart_data/uploads    # 网页写照片的地方（只读，不改动）
+  results_dir: D:/lineart_data/results    # 线稿、G-code、state.json 放这里
+  server: http://192.168.1.100:8700       # 算力主机的生图服务；换主机只改这一行
+  token: ""
+  style: ""                               # 空 = 用生图那边的默认风格
+  scan_interval_s: 3
+  stable_s: 3                             # 文件大小这么久没变才算写完
+  confirm_each: true                      # 每画一张前按回车（换纸 + 看一眼线稿）
+  open_preview: true                      # 确认前自动打开线稿图
+  max_gen_retries: 3

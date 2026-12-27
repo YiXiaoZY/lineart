@@ -1,0 +1,42 @@
+# DexArm 直连画图配置（scripts/draw.py 读这个文件）
+# 坐标单位 mm，机械臂坐标：HOME = X0 Y300 Z0；X 左右，Y 离底座距离，Z 上下。
+# 现场标定步骤见 docs/dexarm.md。
+
+dexarm:
+  port: ""            # 例如 COM5；留空 = 只有一个串口时自动选
+  baud: 115200
+
+  paper:
+    center_x: 0       # 画面中心
+    center_y: 285
+    width_mm: 85      # 画面最大宽高（按比例缩放放进这个框），整个框必须在 limits 里
+    height_mm: 106    # 中心 (0,285)：X ±42.5、Y ±53 → X -42.5~42.5、Y 232~338
+    rotate: 0         # 0/90/180/270，图的朝向；先画一张看看再改
+    mirror_x: false
+
+  pen:
+    z_up: 10          # 抬笔高度（绝对 Z），必须比 z_down 高 5~10 mm
+    z_down: 0         # 落笔高度：现场用 `draw.py move --z ...` 慢慢往下试，笔尖刚碰到纸的值
+    travel_feed: 4000 # 抬笔空走速度 mm/min
+    draw_feed: 2000   # 画线速度 mm/min（越慢线越稳）
+    z_feed: 1500
+    settle_ms: 0
+
+  path:
+    tolerance_mm: 0.15
+    min_step_mm: 0.3
+    min_stroke_mm: 0.8
+    join_gap_mm: 0
+    optimize_order: true
+
+  limits:
+    # 允许落笔的矩形（现场实测），任何一点超出就拒绝画
+    x_min: -42.5
+    x_max: 42.5
+    y_min: 232
+    y_max: 338
+    z_min: -120
+    z_max: 60
+
+  home_before: true
+  home_after: true

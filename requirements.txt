@@ -12,5 +12,8 @@ Pillow>=10.0
 PyYAML>=6.0
 requests>=2.31
 
+# --- 直连 DexArm 机械臂（scripts/draw.py，只在接机械臂的电脑上需要）---
+pyserial>=3.5
+
 # --- 可选：跑 pytest ---
 # pytest>=8.0
