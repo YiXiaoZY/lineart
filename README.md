@@ -4,7 +4,9 @@ English | [简体中文](README.zh-CN.md)
 
 One pipeline, one job: **feed in any picture, let Qwen-Image-Edit-2511 redraw it as a minimal black-and-white line drawing, then turn that into an SVG a pen-plotter robot can draw.**
 
-- Model: `Qwen-Image-Edit-2511` FP8 + the 4-step Lightning LoRA, running on a local ComfyUI
+- Full loop: phone upload → line drawing → a DexArm robot arm draws it on paper, after someone confirms
+- Two backends: Alibaba Cloud Model Studio (default, paid) or a local ComfyUI
+- Local model: `Qwen-Image-Edit-2511` FP8 + the 4-step Lightning LoRA, running on a local ComfyUI
 - Prompts, style presets and sampling settings all live in one file: `configs/qwen_edit.yaml`
 - VRAM: runs on 8 GiB (`--lowvram --cache-none`, about 40 s per image at 4 steps)
 
@@ -12,17 +14,38 @@ One pipeline, one job: **feed in any picture, let Qwen-Image-Edit-2511 redraw it
 
 ---
 
+## From photo to paper
+
+```
+phone (QR code) ──► upload service ──► line drawing (cloud or a LAN GPU PC) ──► plotter SVG
+                                                                                  │ confirm on the big screen or phone
+                                                          DexArm ◄── G-code over USB serial
+```
+
+| Part | What it does | Docs |
+| --- | --- | --- |
+| DexArm driver | Scales the SVG to millimetres, generates G-code and streams it over serial; refuses to draw anything outside the allowed area, lifts the pen on Ctrl+C | [docs/dexarm.md](docs/dexarm.md) |
+| Kiosk | Watches for new photos, generates the drawing, draws only after confirmation | `scripts/kiosk.py` |
+| Upload and big screen | QR login, per-visitor isolation, rate limit, progress display | [portrait_upload/](portrait_upload/README.md) |
+| LAN drawing service | One GPU PC serves the other machines, and can take turns on the GPU with another service | [docs/service.md](docs/service.md) |
+
+These documents are in Chinese.
+
+---
+
 ## Quick start
+
+The steps below use the local model. For the cloud backend, copy `.env.example` to `.env`, fill in the key and skip step 1; photos are then sent to Alibaba Cloud.
 
 ```powershell
 # 1. Start ComfyUI (in a separate window, keep it running)
 powershell -File scripts\comfy_qwen.ps1
 
 # 2. Check that models, disk space and ComfyUI are ready
-python scripts\qwen_edit.py --doctor
+python scripts\qwen_edit.py --doctor --backend comfy
 
 # 3. Make one drawing (it first describes the picture, then builds the edit instruction)
-python scripts\qwen_edit.py C:\path\to\image.png
+python scripts\qwen_edit.py C:\path\to\image.png --backend comfy
 
 # 4. Change style / write your own instruction / fix the seed
 python scripts\qwen_edit.py image.png --style pencil_sketch
@@ -127,8 +150,14 @@ lineart/
 ├─ src/lineart/
 │  ├─ comfy.py                # ComfyUI HTTP client
 │  ├─ describe.py             # Qwen2.5-VL subject extraction
-│  └─ plotter.py              # binary image → SVG (fill / centerline / plotter)
-├─ tests/test_offline.py      # offline unit tests: prompt assembly + SVG conversion
+│  ├─ plotter.py              # binary image → SVG (fill / centerline / plotter)
+│  ├─ dashscope.py            # cloud backend
+│  ├─ dexarm.py               # SVG → G-code, serial driver, drawing limits
+│  ├─ kiosk.py                # photo queue and confirmation
+│  ├─ service.py              # LAN drawing service
+│  └─ gpu_turn.py             # share one GPU with another service
+├─ portrait_upload/           # phone upload and big-screen UI
+├─ tests/                     # offline tests: prompts, SVG, arm, kiosk, service
 ├─ attic/                     # retired SD15 / FLUX / prompting pipeline, archive only
 └─ out/<date-time>/qwen_edit/ # outputs of each run
 ```
@@ -151,7 +180,8 @@ Try in this order: lower `max_style_tags` to 3 → remove adjectives from the su
 ## Tests
 
 ```powershell
-$env:PYTHONPATH="$PWD\src"; python tests\test_offline.py -q
+$env:PYTHONPATH="$PWD\src"
+Get-ChildItem tests\test_*.py | ForEach-Object { python $_.FullName }
 ```
 
-14 test cases; no network, no model loading, no ComfyUI needed.
+84 test cases; no internet, no model loading, no ComfyUI and no robot arm needed.

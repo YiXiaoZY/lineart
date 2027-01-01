@@ -4,7 +4,9 @@
 
 一条线路，只做一件事：**丢一张图进去，用 Qwen-Image-Edit-2511 把它重画成极简黑白线稿，再顺手转成机器人能照着画的 SVG。**
 
-- 模型：`Qwen-Image-Edit-2511` FP8 + Lightning 4 步 LoRA，跑在本地 ComfyUI 上
+- 完整流程：手机上传 → 生成线稿 → 人工确认 → DexArm 机械臂画到纸上
+- 两种出图方式：阿里百炼（默认，收费）或本地 ComfyUI
+- 本地模型：`Qwen-Image-Edit-2511` FP8 + Lightning 4 步 LoRA，跑在本地 ComfyUI 上
 - 提示词、风格预设、采样参数：全在 `configs/qwen_edit.yaml` 一个文件里
 - 显存要求：8 GiB 可跑（`--lowvram --cache-none`，4 步约 40 秒 / 张）
 
@@ -12,17 +14,36 @@
 
 ---
 
+## 从照片到纸上
+
+```
+手机扫码 ──► 上传服务 ──► 生成线稿（百炼或局域网算力主机） ──► 走笔 SVG
+                                                            │ 大屏或手机上确认
+                                     DexArm ◄── G-code（USB 串口）
+```
+
+| 部分 | 作用 | 说明 |
+| --- | --- | --- |
+| DexArm 驱动 | SVG 换算成毫米、生成 G-code、串口发送；超出允许范围就拒绝画，Ctrl+C 会先抬笔 | [docs/dexarm.md](docs/dexarm.md) |
+| 自助机流程 | 监视新照片、生成线稿，确认后才画 | `scripts/kiosk.py` |
+| 扫码上传和大屏 | 扫码登录、访客隔离、限流、进度显示 | [portrait_upload/](portrait_upload/README.md) |
+| 局域网生图服务 | 一台算力主机给其他电脑用，可以和别的服务轮流用显卡 | [docs/service.md](docs/service.md) |
+
+---
+
 ## 快速开始
+
+下面用本地模型。用百炼的话看[下一节](#用阿里百炼出图花钱不占显卡)。
 
 ```powershell
 # 1. 启动 ComfyUI（放在另一个窗口，保持开着）
 powershell -File scripts\comfy_qwen.ps1
 
 # 2. 检查模型/磁盘/ComfyUI 是否就绪
-python scripts\qwen_edit.py --doctor
+python scripts\qwen_edit.py --doctor --backend comfy
 
 # 3. 出一张（会先看图抽主体关键词，再拼指令生图）
-python scripts\qwen_edit.py C:\path\to\图.png
+python scripts\qwen_edit.py C:\path\to\图.png --backend comfy
 
 # 4. 换个风格 / 手写指令 / 固定种子
 python scripts\qwen_edit.py 图.png --style pencil_sketch
@@ -148,8 +169,13 @@ lineart/
 │  └─ setup.ps1               # 装依赖 + 自检
 ├─ src/lineart/
 │  ├─ comfy.py                # ComfyUI HTTP 客户端
-│  └─ plotter.py              # 二值图 → SVG（填充/中心线/走笔）
-├─ tests/test_offline.py      # 离线单测：提示词拼装 + SVG 转换
+│  ├─ plotter.py              # 二值图 → SVG（填充/中心线/走笔）
+│  ├─ dashscope.py            # 百炼出图
+│  ├─ dexarm.py               # SVG → G-code、串口驱动、范围检查
+│  ├─ kiosk.py                # 照片队列和确认
+│  ├─ service.py              # 局域网生图服务
+│  └─ gpu_turn.py             # 和别的服务轮流用显卡
+├─ tests/                     # 离线测试：提示词、SVG、机械臂、自助机、服务
 ├─ portrait_upload/           # 扫码上传和现场大屏（见里面的 README.md）
 ├─ attic/                     # 已下线的 SD15/FLUX/提词线路，仅存档
 └─ out/<日期-时间>/qwen_edit/ # 每次运行的产物
@@ -160,7 +186,7 @@ lineart/
 ## 常见问题
 
 **首次出图很慢 / 爆显存**
-19 GiB 权重 + 8.7 GiB 编码器塞不进 8 GiB 显存，靠 `--cache-none` 让它们轮流驻留。启动参数里**不能有 `--disable-dynamic-vram`**（用户原来的参数，会直接 OOM）。页面文件保持「自动管理」即可。
+19 GiB 权重 + 8.7 GiB 编码器塞不进 8 GiB 显存，靠 `--cache-none` 让它们轮流驻留。启动参数里**不能有 `--disable-dynamic-vram`**（会直接 OOM）。页面文件保持「自动管理」即可。
 
 **换种子后风格变了**
 种子决定表情和构图，不同种子墨量差 5~9 个百分点。要稳定的系列图就固定 `sampling.seed`。
@@ -173,7 +199,8 @@ lineart/
 ## 测试
 
 ```powershell
-$env:PYTHONPATH="$PWD\src"; python tests\test_offline.py -q
+$env:PYTHONPATH="$PWD\src"
+Get-ChildItem tests\test_*.py | ForEach-Object { python $_.FullName }
 ```
 
-14 个用例，不联网、不加载模型、不需要 ComfyUI。
+84 个用例，不联网、不加载模型，不需要 ComfyUI 和机械臂。
